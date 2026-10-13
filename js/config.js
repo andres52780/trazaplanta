@@ -15,6 +15,6 @@
    ===================================================================== */
 window.TRAZA_CONFIG = {
   API_URL: 'https://script.google.com/macros/s/AKfycbyqil1P6RGWb2o-f_yVfovP9-ULKgrSq3OMAksp7GOLxSuKVZuYSdvPIdto4_hrWD2ioQ/exec',
-  APP_URL: '',
+  APP_URL: 'https://andres52780.github.io/trazaplanta/',
   SOPORTE: 'andres52780@gmail.com'
 };

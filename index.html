@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TrazaPlanta</title>
+<meta name="description" content="Trazabilidad de insumos y producto terminado para plantas de alimentos.">
+<meta name="theme-color" content="#0D6A62">
+<meta name="color-scheme" content="light">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TrazaPlanta">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="login" hidden></div>
+<div class="app" id="app" hidden>
+  <header class="topbar" id="top"></header>
+  <aside class="side" id="side"></aside>
+  <div class="scrim"></div>
+  <main class="main"><div class="wrap" id="view"></div></main>
+</div>
+<div id="modal"></div>
+<div id="cf"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="upd" class="upd" hidden></div>
+<noscript><p style="padding:24px;font-family:Arial,sans-serif">TrazaPlanta necesita JavaScript activado.</p></noscript>
+
+<!-- El orden importa: configuración, núcleo, demo, utilidades, datos, vistas y controlador -->
+<script src="js/config.js"></script>
+<script src="js/core.js"></script>
+<script src="js/demo-server.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/api.js"></script>
+<script src="js/v-maestros.js"></script>
+<script src="js/v-operacion.js"></script>
+<script src="js/v-control.js"></script>
+<script src="js/v-admin.js"></script>
+<script src="js/v-cuenta.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

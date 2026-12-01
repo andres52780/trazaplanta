@@ -18,17 +18,19 @@ function lineasMP(m, cantidad, conDanados) {
   return ls.map(function (l) { return lineaLoteMP(m, l, conDanados); }).join('') +
     (a.faltante > 0 ? '<tr class="falta"><td colspan="' + col + '">' + pill('Faltan ' + fmtN(a.faltante) + ' ' + m.unidad, 'bad') + ' No hay existencias suficientes de ' + esc(m.nombre) + '. Registre el ingreso pendiente o ajuste la cantidad.</td></tr>' : '');
 }
-function lineaLotePT(rid, l) {
+function lineaLotePT(rid, l, esIng) {
+  var u = unidadRct(RCT(rid));
   return '<tr class="ln"><td data-l="Lote"><select class="lot" aria-label="Lote">' + ptLotOptions(rid, l.id) + '</select></td>' +
-    '<td data-l="Cantidad (und)"><input type="number" class="q" min="0" step="1" inputmode="numeric" value="' + TP.n3(l.cantidad) + '" aria-label="Cantidad" style="max-width:140px"></td>' +
+    '<td data-l="Cantidad (' + esc(u) + ')"><div class="qty"><input type="number" class="q" min="0" step="' + (u === 'und' && !esIng ? '1' : 'any') + '" inputmode="decimal" value="' + TP.n3(l.cantidad) + '" aria-label="Cantidad"><span>' + esc(u) + '</span></div></td>' +
     '<td class="act"><button type="button" class="btn sm ghost danger" data-act="quitarLinea">Quitar</button></td></tr>';
 }
-function lineasPT(rid, cantidad) {
+function lineasPT(rid, cantidad, esIng) {
   if (!rid) return '';
+  var rc = RCT(rid), u = unidadRct(rc);
   var a = TP.asignarFEFO(lotesPT(rid), dispOP, cantidad);
   var ls = a.lineas.length ? a.lineas : [{ id: '', cantidad: cantidad }];
-  return ls.map(function (l) { return lineaLotePT(rid, l); }).join('') +
-    (a.faltante > 0 ? '<tr class="falta"><td colspan="3">' + pill('Faltan ' + fmtN(a.faltante) + ' und', 'bad') + ' No hay producto terminado suficiente de ' + esc(nomRct(rid)) + '. Despache lo disponible o produzca primero.</td></tr>' : '');
+  return ls.map(function (l) { return lineaLotePT(rid, l, esIng); }).join('') +
+    (a.faltante > 0 ? '<tr class="falta"><td colspan="3">' + pill('Faltan ' + fmtN(a.faltante) + ' ' + esc(u), 'bad') + (esIng ? ' No hay existencias suficientes del semielaborado ' + esc(nomRct(rid)) + '. Produzca un lote primero o ajuste la cantidad.' : ' No hay producto terminado suficiente de ' + esc(nomRct(rid)) + '. Despache lo disponible o produzca primero.') + '</td></tr>' : '');
 }
 function reemplazarLineas(tb, html) { $$('tr.ln, tr.falta', tb).forEach(function (t) { t.remove(); }); tb.insertAdjacentHTML('beforeend', html); }
 function siguienteLoteLibre(tb, lista) { var usados = $$('select.lot', tb).map(function (s) { return s.value; }); var l = lista.filter(function (x) { return usados.indexOf(x.id) < 0; })[0]; return l ? l.id : ''; }
@@ -55,10 +57,10 @@ V.recepcion = {
     if (!rows.length) return sum + empty('Ningún ingreso coincide con los filtros.');
     return sum + tabla([{ h: 'Ingreso' }, { h: 'Insumo' }, { h: 'Proveedor' }, { h: 'Lote proveedor' }, { h: 'Lote interno' }, { h: 'Recibido', c: 'num' }, { h: 'Disponible', c: 'num' }, { h: 'Vence' }, { h: 'Calidad' }, { c: 'act' }],
       rows.map(function (r) {
-        var mm = INS(r.insumoId), p = PRV(r.proveedorId), u = esc(mm ? mm.unidad : '');
-        return { cls: clsFila(r), c: [cod(r) + '<div class="sub">' + fmtD(r.fecha) + '</div>', '<b>' + esc(mm ? mm.nombre : '(eliminado)') + '</b><div class="sub">' + esc(mm && mm.codigo || '') + '</div>' + marcas(r), esc(p ? p.nombre : '—'), '<span class="mono">' + esc(r.loteProveedor) + '</span>', lotTxt(r, 'loteInterno'), fmtN(r.cantidad) + ' ' + u, fmtN(dispLote(r)) + ' ' + u, vencPill(r.fechaVenc), estPill(r.estado),
-          '<button class="btn sm" data-act="verRec" data-id="' + r.id + '">Ver</button>' + (r.loteInterno ? '<button class="btn sm ghost" data-act="rastrear" data-lot="' + esc(r.loteInterno) + '">Rastrear</button>' : '') + accionEditar('recepciones', r) + accionAnular('recepciones', r)] };
-      }));
+        var mm = INS(r.insumoId), p = PRV(r.proveedorId), u = esc(mm ? mm.unidad : ''), disp = dispLote(r);
+        return { id: r.id, cls: clsFila(r), c: [cod(r) + '<div class="sub">' + fmtD(r.fecha) + '</div>', '<b>' + esc(mm ? mm.nombre : '(eliminado)') + '</b><div class="sub">' + esc(mm && mm.codigo || '') + '</div>' + marcas(r), esc(p ? p.nombre : '—'), '<span class="mono">' + esc(r.loteProveedor) + '</span>', lotTxt(r, 'loteInterno'), fmtN(r.cantidad) + ' ' + u, fmtN(disp) + ' ' + u, vencPill(r.fechaVenc), estPill(r.estado),
+          '<button class="btn sm" data-act="verRec" data-id="' + r.id + '">Ver</button>' + (disp > 0 && !r._pend && !r.anulado ? '<button class="btn sm ghost" data-act="nuevaBaja" data-tipo="MP" data-id="' + r.id + '">Dar de baja</button>' : '') + (r.loteInterno ? '<button class="btn sm ghost" data-act="rastrear" data-lot="' + esc(r.loteInterno) + '">Rastrear</button>' : '') + accionEditar('recepciones', r) + accionAnular('recepciones', r)] };
+      }), { sel: true });
   }
 };
 function prvOptions(iid, sel) {
@@ -110,7 +112,7 @@ function verRec(id) {
     '<div class="kvs"><div><span>Proveedor</span>' + esc(p ? p.nombre : '—') + '</div><div><span>Lote proveedor</span><span class="mono">' + esc(r.loteProveedor) + '</span></div><div><span>Fecha recepción</span>' + fmtD(r.fecha) + '</div><div><span>Factura</span>' + esc(r.factura || '—') + '</div><div><span>Fabricación</span>' + fmtD(r.fechaFab) + '</div><div><span>Vencimiento</span>' + vencPill(r.fechaVenc) + '</div><div><span>Temperatura</span>' + (r.temperatura !== '' && r.temperatura != null ? esc(r.temperatura) + ' °C' : '—') + '</div><div><span>Recibido por</span>' + esc(r.recibio || '—') + '</div></div>' +
     '<h3 class="sec">Inspección de calidad</h3>' + ckTabla(r.checks) + (r.obs ? '<p><b>Observaciones:</b> ' + esc(r.obs) + '</p>' : '') +
     '<h3 class="sec">Movimientos del lote</h3>' + (usos.length ? tabla([{ h: 'Fecha' }, { h: 'Registro' }, { h: 'Uso' }, { h: 'Lote destino' }, { h: 'Cantidad', c: 'num' }], usos.map(function (x) { return { c: [fmtD(x[0]), cod(x[1]), esc(x[2]), '<span class="mono">' + esc(x[3]) + '</span>', fmtN(x[4]) + ' ' + esc(u)] }; })) : '<p class="muted">Este lote aún no tiene consumos.</p>') + infoRegistro(r),
-    { wide: true, footer: r.loteInterno ? '<button class="btn pri" data-act="rastrear" data-lot="' + esc(r.loteInterno) + '">Rastrear lote</button>' : '' });
+    { wide: true, footer: (dispLote(r) > 0 && !r._pend && !r.anulado ? '<button class="btn" data-act="nuevaBaja" data-tipo="MP" data-id="' + r.id + '">Dar de baja</button>' : '') + (r.loteInterno ? '<button class="btn pri" data-act="rastrear" data-lot="' + esc(r.loteInterno) + '">Rastrear lote</button>' : '') });
 }
 
 /* ---------------------------------------------------------------------
@@ -120,23 +122,34 @@ V.produccion = {
   planta: true,
   shell: function () {
     var f = F();
-    return head('Operación', 'Producción', 'Elija la receta y el número de tandas: el sistema calcula cada ingrediente y propone los lotes que vencen primero. Solo confirme o cambie el lote; el inventario se descuenta al guardar.', '<button class="btn pri" data-act="nuevaOP">Nueva orden de producción</button>') +
-      '<div class="toolbar"><select data-f="rct" aria-label="Producto">' + listaOptions(S.D.recetas, f.rct, 'Todos los productos') + '</select><input type="search" class="w-search" data-f="q" value="' + esc(f.q) + '" placeholder="Lote de producto u orden" aria-label="Buscar">' + filtroAnulados(f) + '<span class="grow"></span>' + TBLBTN + '</div><div id="tbl"></div>';
+    return head('Operación', 'Producción', 'Elija la receta y el número de tandas: el sistema calcula cada ingrediente y propone los lotes que vencen primero. Solo confirme o cambie el lote; el inventario se descuenta al guardar.', '<button class="btn" data-act="nuevaBaja" data-tipo="PT">Dar de baja</button><button class="btn pri" data-act="nuevaOP">Nueva orden de producción</button>') +
+      '<div class="toolbar"><select data-f="rct" aria-label="Producto">' + listaOptions(S.D.recetas, f.rct, 'Todos los productos / mezclas') + '</select><select data-f="destino" class="opc" aria-label="Destino"><option value="">Todos los destinos</option>' + TP.DESTINOS_RCT.map(function (d) { return opt(d, TP.DESTINOS_LBL[d], f.destino); }).join('') + '</select><input type="search" class="w-search" data-f="q" value="' + esc(f.q) + '" placeholder="Lote de producto u orden" aria-label="Buscar"><label class="dt opc">Desde <input type="date" data-f="desde" value="' + esc(f.desde) + '"></label><label class="dt opc">Hasta <input type="date" data-f="hasta" value="' + esc(f.hasta) + '"></label>' + filtroAnulados(f) + '<button class="btn sm ghost opc" data-act="limpiarFiltros">Limpiar filtros</button><span class="grow"></span>' + TBLBTN + '</div><div id="tbl"></div>';
   },
   table: function () {
     var f = F(), q = f.q.trim().toLowerCase();
     if (!S.D.producciones.length) return empty('Aún no hay órdenes de producción.', '<button class="btn pri" data-act="nuevaOP">Registrar producción</button>');
-    var rows = S.D.producciones.filter(function (o) { return (f.anul || !o.anulado) && (!f.rct || o.recetaId === f.rct) && (!q || (o.lote + ' ' + o.codigo).toLowerCase().indexOf(q) >= 0); }).sort(porFechaDesc('fecha'));
+    var rows = S.D.producciones.filter(function (o) {
+      var r = RCT(o.recetaId);
+      return (f.anul || !o.anulado) && (!f.rct || o.recetaId === f.rct) && (!f.destino || (r && TP.destinoReceta(r) === f.destino)) && (!f.desde || o.fecha >= f.desde) && (!f.hasta || o.fecha <= f.hasta) && (!q || [o.lote, o.codigo, r ? r.nombre : ''].join(' ').toLowerCase().indexOf(q) >= 0);
+    }).sort(porFechaDesc('fecha'));
     if (!rows.length) return empty('Ninguna orden coincide.');
-    return tabla([{ h: 'Orden' }, { h: 'Producto' }, { h: 'Lote producto' }, { h: 'Tandas', c: 'num' }, { h: 'Producido', c: 'num' }, { h: 'Rendimiento', c: 'num' }, { h: 'Empacado', c: 'num' }, { h: 'Disponible', c: 'num' }, { h: 'Vence' }, { c: 'act' }],
+    return '<p class="count">' + rows.length + ' órdenes de producción</p>' + tabla([{ h: 'Orden' }, { h: 'Producto / mezcla' }, { h: 'Lote producto' }, { h: 'Tandas', c: 'num' }, { h: 'Producido', c: 'num' }, { h: 'Rendimiento', c: 'num' }, { h: 'Empacado / usado', c: 'num' }, { h: 'Disponible', c: 'num' }, { h: 'Vence' }, { c: 'act' }],
       rows.map(function (o) {
-        var r = RCT(o.recetaId), teo = r ? num(r.rendimiento) * num(o.tandas) : 0, rend = teo ? num(o.cantidadProducida) / teo * 100 : 0;
-        return { cls: clsFila(o), c: [cod(o) + '<div class="sub">' + fmtD(o.fecha) + '</div>', '<b>' + esc(r ? r.nombre : '(eliminada)') + '</b>' + marcas(o), lotTxt(o, 'lote'), fmtN(o.tandas), fmtN(o.cantidadProducida) + ' und', teo ? pill(fmtN(rend) + ' %', rend >= 95 ? 'ok' : rend >= 85 ? 'warn' : 'bad') : '—', fmtN(empOP(o.id)) + ' und', fmtN(dispOP(o)) + ' und', vencPill(o.fechaVenc),
-          '<button class="btn sm" data-act="verOP" data-id="' + o.id + '">Ver</button>' + (o.lote ? '<button class="btn sm ghost" data-act="rastrear" data-lot="' + esc(o.lote) + '">Rastrear</button>' : '') + accionAnular('producciones', o)] };
-      }));
+        var r = RCT(o.recetaId), u = esc(unidadRct(r)), teo = r ? num(r.rendimiento) * num(o.tandas) : 0, rend = teo ? num(o.cantidadProducida) / teo * 100 : 0, disp = dispOP(o);
+        var usoTotal = TP.n3(empOP(o.id) + usoOP(o.id));
+        return { id: o.id, cls: clsFila(o), c: [cod(o) + '<div class="sub">' + fmtD(o.fecha) + '</div>', '<b>' + esc(r ? r.nombre : '(eliminada)') + '</b>' + (r && TP.esRecetaMP(r) ? '<div class="sub">' + esc(TP.DESTINOS_LBL[TP.destinoReceta(r)]) + '</div>' : '') + marcas(o), lotTxt(o, 'lote'), fmtN(o.tandas), fmtN(o.cantidadProducida) + ' ' + u, teo ? pill(fmtN(rend) + ' %', rend >= 95 ? 'ok' : rend >= 85 ? 'warn' : 'bad') : '—', fmtN(usoTotal) + ' ' + u, fmtN(disp) + ' ' + u, vencPill(o.fechaVenc),
+          '<button class="btn sm" data-act="verOP" data-id="' + o.id + '">Ver</button>' + (disp > 0 && !o._pend && !o.anulado ? '<button class="btn sm ghost" data-act="nuevaBaja" data-tipo="PT" data-id="' + o.id + '">Dar de baja</button>' : '') + (o.lote ? '<button class="btn sm ghost" data-act="rastrear" data-lot="' + esc(o.lote) + '">Rastrear</button>' : '') + accionAnular('producciones', o)] };
+      }), { sel: true });
   }
 };
 function grupoIng(it, tandas) {
+  if (it.recetaId) {
+    var sub = RCT(it.recetaId); if (!sub) return '';
+    var u = unidadRct(sub), teoSub = TP.n3(num(it.cantidad) * tandas);
+    return '<tbody class="grp" data-rct-ing="' + sub.id + '" data-base="' + num(it.cantidad) + '"><tr class="gh"><td colspan="3"><div class="ghx"><b>' + esc(sub.nombre) + '</b>' + cod(sub) + pill('Semielaborado', 'info') +
+      '<span class="muted">Teórico: <b class="teo">' + fmtN(teoSub) + '</b> ' + esc(u) + '</span><span class="muted">En bodega: ' + fmtN(stockPT(sub.id)) + ' ' + esc(u) + '</span>' +
+      '<button type="button" class="btn sm" data-act="otroLoteIng">Agregar otro lote</button></div></td></tr>' + lineasPT(sub.id, teoSub, true) + '</tbody>';
+  }
   var m = INS(it.insumoId); if (!m) return '';
   var teo = TP.n3(num(it.cantidad) * tandas);
   return '<tbody class="grp" data-mat="' + m.id + '" data-base="' + num(it.cantidad) + '"><tr class="gh"><td colspan="3"><div class="ghx"><b>' + esc(m.nombre) + '</b>' + cod(m) +
@@ -148,18 +161,18 @@ function nuevaOP() {
   if (!rs.length) { toast('Primero cree una receta en «Recetas y productos».', 'warn'); return; }
   openModal('Nueva orden de producción', '<form id="fOP" onsubmit="return false"><div class="grid">' +
     fld('Fecha de producción', '<input type="date" id="op_fecha" value="' + TP.hoy() + '" data-chg="opAuto">', 'req') +
-    fld('Producto o receta', '<select id="op_rct" data-chg="opReceta">' + rs.map(function (r) { return opt(r.id, (r.codigo ? r.codigo + ' · ' : '') + r.nombre); }).join('') + '</select>', 'span2 req') +
+    fld('Producto o receta', '<select id="op_rct" data-chg="opReceta">' + rs.map(function (r) { return opt(r.id, (r.codigo ? r.codigo + ' · ' : '') + r.nombre + (TP.esRecetaMP(r) ? ' [MP]' : '')); }).join('') + '</select>', 'span2 req') +
     fld('Número de tandas', '<input type="number" id="op_tandas" min="0.01" step="any" inputmode="decimal" value="1" data-inp="opTandas"><small>Use decimales para media tanda (0,5).</small>', 'req') +
-    fld('Lote de producto terminado', '<input id="op_lote" class="mono" data-inp="manual" autocomplete="off"><small>Se asigna solo. Cámbielo solo si su empresa usa otro formato.</small>') +
+    fld('Lote de producto / mezcla', '<input id="op_lote" class="mono" data-inp="manual" autocomplete="off"><small>Se asigna solo. Cámbielo solo si su empresa usa otro formato.</small>') +
     fld('Fecha de vencimiento', '<input type="date" id="op_venc" data-chg="manual">') +
     fld('Responsable', '<input id="op_resp" value="' + esc(yo().nombre) + '">') +
     '<div class="fld"><span>Producción teórica</span><output id="op_teo" class="out"></output></div></div>' +
-    '<h3 class="sec">1. Ingredientes y lotes utilizados</h3><p class="hint">El lote propuesto es el que vence primero (FEFO). Si un lote no alcanza, el sistema completa con el siguiente. Si cambia el número de tandas, las cantidades se recalculan.</p>' +
+    '<h3 class="sec">1. Ingredientes y lotes utilizados</h3><p class="hint">El lote propuesto es el que vence primero (FEFO). Incluye materias primas compradas y lotes de recetas semielaboradas. Si cambia el número de tandas, las cantidades se recalculan.</p>' +
     '<div class="tw"><table class="t tf"><thead><tr><th>Lote</th><th>Cantidad usada</th><th class="act"></th></tr></thead><tbody id="op_vacio"></tbody></table></div>' +
     '<h3 class="sec">2. Pasos del proceso</h3><div id="op_pasos"></div>' +
     '<h3 class="sec">3. Resultado</h3><div class="grid">' +
-    fld('Unidades producidas (reales)', '<input type="number" id="op_cant" min="0" step="any" inputmode="decimal">', 'req') +
-    fld('Merma de proceso (und)', '<input type="number" id="op_merma" min="0" step="any" inputmode="decimal" value="0"><small>Producto defectuoso o descartado.</small>') +
+    fld('Cantidad producida (<span id="op_u1">und</span>)', '<input type="number" id="op_cant" min="0" step="any" inputmode="decimal">', 'req') +
+    fld('Merma de proceso (<span id="op_u2">und</span>)', '<input type="number" id="op_merma" min="0" step="any" inputmode="decimal" value="0"><small>Producto defectuoso o descartado.</small>') +
     fld('Observaciones', '<textarea id="op_obs" rows="2"></textarea>', 'span2') + '</div></form>',
     { wide: true, footer: '<button class="btn pri" data-act="guardarOP">Registrar producción</button>' });
   CHG.opReceta();
@@ -167,8 +180,19 @@ function nuevaOP() {
 function guardarOP() {
   var r = RCT($('#op_rct').value); if (!r) return err('Seleccione la receta.');
   var consumos = [];
-  $$('#fOP tbody.grp').forEach(function (tb) { $$('tr.ln', tb).forEach(function (tr) { var q = num($('.q', tr).value); if (q > 0) consumos.push({ insumoId: tb.dataset.mat, recepcionId: $('.lot', tr).value, cantidad: q }); }); });
-  var faltan = r.ingredientes.filter(function (i) { return INS(i.insumoId) && !consumos.some(function (c) { return c.insumoId === i.insumoId; }); }).map(function (i) { return nomIns(i.insumoId); });
+  $$('#fOP tbody.grp').forEach(function (tb) {
+    $$('tr.ln', tb).forEach(function (tr) {
+      var q = num($('.q', tr).value);
+      if (q > 0) {
+        if (tb.dataset.rctIng) consumos.push({ insumoId: '', recetaId: tb.dataset.rctIng, recepcionId: '', opOrigenId: $('.lot', tr).value, cantidad: q });
+        else consumos.push({ insumoId: tb.dataset.mat, recetaId: '', recepcionId: $('.lot', tr).value, opOrigenId: '', cantidad: q });
+      }
+    });
+  });
+  var faltan = r.ingredientes.filter(function (i) {
+    if (i.recetaId) return RCT(i.recetaId) && !consumos.some(function (c) { return c.recetaId === i.recetaId; });
+    return INS(i.insumoId) && !consumos.some(function (c) { return c.insumoId === i.insumoId; });
+  }).map(function (i) { return i.recetaId ? nomRct(i.recetaId) : nomIns(i.insumoId); });
   var lt = $('#op_lote');
   var rec = { fecha: $('#op_fecha').value, recetaId: r.id, tandas: $('#op_tandas').value, lote: lt.dataset.manual ? lt.value : '', fechaVenc: $('#op_venc').value, responsable: $('#op_resp').value, consumos: consumos,
     pasos: $$('#op_pasos .step').map(function (s, i) { var p = r.pasos[i]; return { texto: p.texto, parametro: p.parametro, pcc: p.pcc, valor: $('.sv', s).value, cumple: $('.sc', s).checked }; }),
@@ -176,17 +200,26 @@ function guardarOP() {
   if (guardarRegistro('producciones', rec, null)) { closeModal(); if (faltan.length) toast('Se registró sin: ' + faltan.join(', ') + '.', 'warn'); }
 }
 function verOP(id) {
-  var o = OPR(id), r = RCT(o.recetaId), teo = r ? num(r.rendimiento) * num(o.tandas) : 0;
-  var ems = act(S.D.empaques).filter(function (e) { return e.opId === id; }), des = [];
+  var o = OPR(id), r = RCT(o.recetaId), u = esc(unidadRct(r)), teo = r ? num(r.rendimiento) * num(o.tandas) : 0, disp = dispOP(o);
+  var ems = act(S.D.empaques).filter(function (e) { return e.opId === id; }), des = [], usosOP = [];
   act(S.D.despachos).forEach(function (d) { d.items.forEach(function (i) { if (i.opId === id) des.push({ d: d, i: i }); }); });
-  openModal('Orden ' + (o.codigo || '(por asignar)'), '<div class="sumbar"><div><span>Producto</span><b>' + esc(r ? r.nombre : '') + '</b></div><div><span>Lote</span><b class="mono">' + esc(o.lote || 'por asignar') + '</b></div><div><span>Producido</span><b>' + fmtN(o.cantidadProducida) + ' und</b></div><div><span>Rendimiento</span><b>' + (teo ? fmtN(num(o.cantidadProducida) / teo * 100) + ' %' : '—') + '</b></div><div><span>Disponible</span><b>' + fmtN(dispOP(o)) + ' und</b></div></div>' +
-    '<div class="kvs"><div><span>Fecha</span>' + fmtD(o.fecha) + '</div><div><span>Vence</span>' + vencPill(o.fechaVenc) + '</div><div><span>Tandas</span>' + fmtN(o.tandas) + ' (teórico ' + fmtN(teo) + ' und)</div><div><span>Merma de proceso</span>' + fmtN(o.merma) + ' und</div><div><span>Responsable</span>' + esc(o.responsable || '—') + '</div></div>' +
-    '<h3 class="sec">Ingredientes y lotes</h3>' + tabla([{ h: 'Ingrediente' }, { h: 'Lote interno' }, { h: 'Lote proveedor' }, { h: 'Proveedor' }, { h: 'Cantidad', c: 'num' }], o.consumos.map(function (c) { var m = INS(c.insumoId), rc = REC(c.recepcionId), p = rc ? PRV(rc.proveedorId) : null; return { c: [esc(m ? m.nombre : ''), '<span class="mono">' + esc(rc ? rc.loteInterno : '') + '</span>', '<span class="mono">' + esc(rc ? rc.loteProveedor : '') + '</span>', esc(p ? p.nombre : ''), fmtN(c.cantidad) + ' ' + esc(m ? m.unidad : '')] }; })) +
+  act(S.D.producciones).forEach(function (ox) { (ox.consumos || []).forEach(function (c) { if (c.opOrigenId === id) usosOP.push({ o: ox, c: c }); }); });
+  openModal('Orden ' + (o.codigo || '(por asignar)'), '<div class="sumbar"><div><span>Producto</span><b>' + esc(r ? r.nombre : '') + '</b></div><div><span>Lote</span><b class="mono">' + esc(o.lote || 'por asignar') + '</b></div><div><span>Producido</span><b>' + fmtN(o.cantidadProducida) + ' ' + u + '</b></div><div><span>Rendimiento</span><b>' + (teo ? fmtN(num(o.cantidadProducida) / teo * 100) + ' %' : '—') + '</b></div><div><span>Disponible</span><b>' + fmtN(disp) + ' ' + u + '</b></div></div>' +
+    '<div class="kvs"><div><span>Fecha</span>' + fmtD(o.fecha) + '</div><div><span>Vence</span>' + vencPill(o.fechaVenc) + '</div><div><span>Tandas</span>' + fmtN(o.tandas) + ' (teórico ' + fmtN(teo) + ' ' + u + ')</div><div><span>Merma de proceso</span>' + fmtN(o.merma) + ' ' + u + '</div><div><span>Responsable</span>' + esc(o.responsable || '—') + '</div></div>' +
+    '<h3 class="sec">Ingredientes y lotes</h3>' + tabla([{ h: 'Ingrediente' }, { h: 'Lote interno / origen' }, { h: 'Lote proveedor' }, { h: 'Proveedor / origen' }, { h: 'Cantidad', c: 'num' }], o.consumos.map(function (c) {
+      if (c.recetaId) {
+        var sub = RCT(c.recetaId), opO = OPR(c.opOrigenId);
+        return { c: [esc(sub ? sub.nombre : '(receta)') + ' ' + pill('Semielaborado', 'info'), '<span class="mono">' + esc(opO ? opO.lote : '') + '</span>', '—', 'Producción ' + cod(opO || {}), fmtN(c.cantidad) + ' ' + esc(unidadRct(sub))] };
+      }
+      var m = INS(c.insumoId), rc = REC(c.recepcionId), p = rc ? PRV(rc.proveedorId) : null;
+      return { c: [esc(m ? m.nombre : ''), '<span class="mono">' + esc(rc ? rc.loteInterno : '') + '</span>', '<span class="mono">' + esc(rc ? rc.loteProveedor : '') + '</span>', esc(p ? p.nombre : ''), fmtN(c.cantidad) + ' ' + esc(m ? m.unidad : '')] };
+    })) +
     '<h3 class="sec">Registro del proceso</h3>' + (o.pasos.length ? tabla([{ h: '#' }, { h: 'Paso' }, { h: 'Parámetro' }, { h: 'Valor registrado' }, { h: 'Resultado' }], o.pasos.map(function (p, i) { return { c: [i + 1, esc(p.texto) + ' ' + (p.pcc ? pill('PCC', 'bad') : ''), esc(p.parametro || '—'), esc(p.valor || '—'), p.cumple ? pill('Cumple', 'ok') : pill('No cumple', 'bad')] }; })) : '<p class="muted">Sin pasos.</p>') +
-    '<h3 class="sec">Empaque</h3>' + (ems.length ? ems.map(function (e) { return '<p>' + cod(e) + ' ' + fmtD(e.fecha) + ' · ' + fmtN(e.unidades) + ' und · ' + e.lineas.map(function (l) { var rc = REC(l.recepcionId); return esc(nomIns(l.insumoId)) + ' × ' + fmtN(l.cantidad) + ' (lote ' + esc(rc ? rc.loteInterno : '') + ')'; }).join('; ') + '</p>'; }).join('') : '<p class="muted">Pendiente por empacar: ' + fmtN(pendEmp(o)) + ' und.</p>') +
-    '<h3 class="sec">Despachos</h3>' + (des.length ? tabla([{ h: 'Despacho' }, { h: 'Fecha' }, { h: 'Cliente' }, { h: 'Unidades', c: 'num' }], des.map(function (x) { return { c: [cod(x.d), fmtD(x.d.fecha), esc(nomCli(x.d.clienteId)), fmtN(x.i.cantidad)] }; })) : '<p class="muted">Sin despachos.</p>') +
+    (usosOP.length ? '<h3 class="sec">Usado como materia prima en</h3>' + tabla([{ h: 'Orden' }, { h: 'Fecha' }, { h: 'Producto destino' }, { h: 'Lote destino' }, { h: 'Cantidad usada', c: 'num' }], usosOP.map(function (x) { return { c: [cod(x.o), fmtD(x.o.fecha), esc(nomRct(x.o.recetaId)), '<span class="mono">' + esc(x.o.lote) + '</span>', fmtN(x.c.cantidad) + ' ' + u] }; })) : '') +
+    '<h3 class="sec">Empaque</h3>' + (ems.length ? ems.map(function (e) { return '<p>' + cod(e) + ' ' + fmtD(e.fecha) + ' · ' + fmtN(e.unidades) + ' ' + u + ' · ' + e.lineas.map(function (l) { var rc = REC(l.recepcionId); return esc(nomIns(l.insumoId)) + ' × ' + fmtN(l.cantidad) + ' (lote ' + esc(rc ? rc.loteInterno : '') + ')'; }).join('; ') + '</p>'; }).join('') : '<p class="muted">Pendiente por empacar: ' + fmtN(pendEmp(o)) + ' ' + u + '.</p>') +
+    '<h3 class="sec">Despachos</h3>' + (des.length ? tabla([{ h: 'Despacho' }, { h: 'Fecha' }, { h: 'Cliente' }, { h: 'Cantidad', c: 'num' }], des.map(function (x) { return { c: [cod(x.d), fmtD(x.d.fecha), esc(nomCli(x.d.clienteId)), fmtN(x.i.cantidad) + ' ' + u] }; })) : '<p class="muted">Sin despachos.</p>') +
     (o.obs ? '<p><b>Observaciones:</b> ' + esc(o.obs) + '</p>' : '') + infoRegistro(o),
-    { wide: true, footer: o.lote ? '<button class="btn pri" data-act="rastrear" data-lot="' + esc(o.lote) + '">Rastrear lote</button>' : '' });
+    { wide: true, footer: (disp > 0 && !o._pend && !o.anulado ? '<button class="btn" data-act="nuevaBaja" data-tipo="PT" data-id="' + o.id + '">Dar de baja</button>' : '') + (o.lote ? '<button class="btn pri" data-act="rastrear" data-lot="' + esc(o.lote) + '">Rastrear lote</button>' : '') });
 }
 
 /* ---------------------------------------------------------------------
@@ -197,21 +230,21 @@ V.empaque = {
   shell: function () {
     var f = F(), pend = act(S.D.producciones).filter(function (o) { return pendEmp(o) > 0; });
     return head('Operación', 'Empaque', 'Qué lote de empaque se usó en cada lote de producto, cuántas unidades van por empaque y la verificación de sellado, rotulado y peso.', '<button class="btn pri" data-act="nuevoEMQ">Registrar empaque</button>') +
-      (pend.length ? '<div class="sumbar"><div><span>Lotes pendientes por empacar</span><b>' + pend.length + '</b></div>' + pend.slice(0, 4).map(function (o) { return '<div><span>' + esc(o.lote || 'por asignar') + '</span><b>' + fmtN(pendEmp(o)) + ' und</b></div>'; }).join('') + '</div>' : '') +
-      '<div class="toolbar"><input type="search" class="w-search" data-f="q" value="' + esc(f.q) + '" placeholder="Lote de producto o código" aria-label="Buscar">' + filtroAnulados(f) + '<span class="grow"></span>' + TBLBTN + '</div><div id="tbl"></div>';
+      (pend.length ? '<div class="sumbar"><div><span>Lotes pendientes por empacar</span><b>' + pend.length + '</b></div>' + pend.slice(0, 4).map(function (o) { return '<div><span>' + esc(o.lote || 'por asignar') + '</span><b>' + fmtN(pendEmp(o)) + ' ' + esc(unidadRct(RCT(o.recetaId))) + '</b></div>'; }).join('') + '</div>' : '') +
+      '<div class="toolbar"><select data-f="rct" aria-label="Producto">' + listaOptions(S.D.recetas, f.rct, 'Todos los productos') + '</select><select data-f="estado" class="opc" aria-label="Verificación"><option value="">Todas las verificaciones</option>' + opt('Conforme', 'Conforme', f.estado) + opt('No conforme', 'No conforme', f.estado) + '</select><input type="search" class="w-search" data-f="q" value="' + esc(f.q) + '" placeholder="Lote de producto o código" aria-label="Buscar"><label class="dt opc">Desde <input type="date" data-f="desde" value="' + esc(f.desde) + '"></label><label class="dt opc">Hasta <input type="date" data-f="hasta" value="' + esc(f.hasta) + '"></label>' + filtroAnulados(f) + '<button class="btn sm ghost opc" data-act="limpiarFiltros">Limpiar filtros</button><span class="grow"></span>' + TBLBTN + '</div><div id="tbl"></div>';
   },
   table: function () {
     var f = F(), q = f.q.trim().toLowerCase();
     if (!S.D.empaques.length) return empty('Aún no hay registros de empaque.', '<button class="btn pri" data-act="nuevoEMQ">Registrar empaque</button>');
-    var rows = S.D.empaques.filter(function (e) { var o = OPR(e.opId); return (f.anul || !e.anulado) && (!q || (e.codigo + ' ' + (o ? o.lote : '')).toLowerCase().indexOf(q) >= 0); }).sort(porFechaDesc('fecha'));
+    var rows = S.D.empaques.filter(function (e) { var o = OPR(e.opId); return (f.anul || !e.anulado) && (!f.rct || (o && o.recetaId === f.rct)) && (!f.estado || e.estado === f.estado) && (!f.desde || e.fecha >= f.desde) && (!f.hasta || e.fecha <= f.hasta) && (!q || (e.codigo + ' ' + (o ? o.lote + ' ' + nomRct(o.recetaId) : '')).toLowerCase().indexOf(q) >= 0); }).sort(porFechaDesc('fecha'));
     if (!rows.length) return empty('Ningún registro coincide.');
-    return tabla([{ h: 'Registro' }, { h: 'Lote producto' }, { h: 'Producto' }, { h: 'Und. empacadas', c: 'num' }, { h: 'Empaques y lotes usados' }, { h: 'Verificación' }, { c: 'act' }],
+    return '<p class="count">' + rows.length + ' registros de empaque</p>' + tabla([{ h: 'Registro' }, { h: 'Lote producto' }, { h: 'Producto' }, { h: 'Und. empacadas', c: 'num' }, { h: 'Empaques y lotes usados' }, { h: 'Verificación' }, { c: 'act' }],
       rows.map(function (e) {
         var o = OPR(e.opId);
-        return { cls: clsFila(e), c: [cod(e) + '<div class="sub">' + fmtD(e.fecha) + '</div>' + marcas(e), '<span class="mono">' + esc(o ? o.lote : '') + '</span>', esc(o ? nomRct(o.recetaId) : ''), fmtN(e.unidades),
+        return { id: e.id, cls: clsFila(e), c: [cod(e) + '<div class="sub">' + fmtD(e.fecha) + '</div>' + marcas(e), '<span class="mono">' + esc(o ? o.lote : '') + '</span>', esc(o ? nomRct(o.recetaId) : ''), fmtN(e.unidades),
           e.lineas.map(function (l) { var rc = REC(l.recepcionId); return esc(nomIns(l.insumoId)) + ': ' + fmtN(l.cantidad) + (num(l.danados) ? ' + ' + fmtN(l.danados) + ' dañados' : '') + ' <span class="sub mono">' + esc(rc ? rc.loteInterno : '') + '</span><div class="sub">' + fmtN(l.upe) + ' und de producto por empaque</div>'; }).join(''),
           estPill(e.estado), accionAnular('empaques', e)] };
-      }));
+      }), { sel: true });
   }
 };
 function grupoEmp(e, und) {
@@ -258,35 +291,35 @@ V.despacho = {
   shell: function () {
     var f = F();
     return head('Operación', 'Despacho', 'Salida de producto terminado. Elija el cliente, cargue su pedido y confirme los lotes: el sistema propone los que vencen primero y descuenta el inventario.', '<button class="btn pri" data-act="nuevoDES">Nuevo despacho</button>') +
-      '<div class="toolbar"><select data-f="cli" aria-label="Cliente">' + listaOptions(S.D.clientes, f.cli, 'Todos los clientes') + '</select><input type="search" class="w-search" data-f="q" value="' + esc(f.q) + '" placeholder="Código, remisión o lote" aria-label="Buscar">' + filtroAnulados(f) + '<span class="grow"></span>' + TBLBTN + '</div><div id="tbl"></div>';
+      '<div class="toolbar"><select data-f="cli" aria-label="Cliente">' + listaOptions(S.D.clientes, f.cli, 'Todos los clientes') + '</select><input type="search" class="w-search" data-f="q" value="' + esc(f.q) + '" placeholder="Código, remisión o lote" aria-label="Buscar"><label class="dt opc">Desde <input type="date" data-f="desde" value="' + esc(f.desde) + '"></label><label class="dt opc">Hasta <input type="date" data-f="hasta" value="' + esc(f.hasta) + '"></label>' + filtroAnulados(f) + '<button class="btn sm ghost opc" data-act="limpiarFiltros">Limpiar filtros</button><span class="grow"></span>' + TBLBTN + '</div><div id="tbl"></div>';
   },
   table: function () {
     var f = F(), q = f.q.trim().toLowerCase();
     if (!S.D.despachos.length) return empty('Aún no hay despachos.', '<button class="btn pri" data-act="nuevoDES">Registrar despacho</button>');
-    var rows = S.D.despachos.filter(function (d) { return (f.anul || !d.anulado) && (!f.cli || d.clienteId === f.cli) && (!q || [d.codigo, d.remision].concat(d.items.map(function (i) { var o = OPR(i.opId); return o ? o.lote : ''; })).join(' ').toLowerCase().indexOf(q) >= 0); }).sort(porFechaDesc('fecha'));
+    var rows = S.D.despachos.filter(function (d) { return (f.anul || !d.anulado) && (!f.cli || d.clienteId === f.cli) && (!f.desde || d.fecha >= f.desde) && (!f.hasta || d.fecha <= f.hasta) && (!q || [d.codigo, d.remision, nomCli(d.clienteId)].concat(d.items.map(function (i) { var o = OPR(i.opId); return o ? o.lote + ' ' + nomRct(o.recetaId) : ''; })).join(' ').toLowerCase().indexOf(q) >= 0); }).sort(porFechaDesc('fecha'));
     if (!rows.length) return empty('Ningún despacho coincide.');
-    return tabla([{ h: 'Despacho' }, { h: 'Cliente' }, { h: 'Productos y lotes' }, { h: 'Unidades', c: 'num' }, { h: 'Remisión' }, { h: 'Transporte' }, { c: 'act' }],
+    return '<p class="count">' + rows.length + ' despachos</p>' + tabla([{ h: 'Despacho' }, { h: 'Cliente' }, { h: 'Productos y lotes' }, { h: 'Unidades', c: 'num' }, { h: 'Remisión' }, { h: 'Transporte' }, { c: 'act' }],
       rows.map(function (d) {
         var pd = d.pedidoId ? PED(d.pedidoId) : null;
-        return { cls: clsFila(d), c: [cod(d) + '<div class="sub">' + fmtD(d.fecha) + '</div>' + marcas(d), '<b>' + esc(nomCli(d.clienteId)) + '</b>' + (pd ? '<div class="sub">Pedido ' + esc(pd.codigo || '') + '</div>' : ''),
+        return { id: d.id, cls: clsFila(d), c: [cod(d) + '<div class="sub">' + fmtD(d.fecha) + '</div>' + marcas(d), '<b>' + esc(nomCli(d.clienteId)) + '</b>' + (pd ? '<div class="sub">Pedido ' + esc(pd.codigo || '') + '</div>' : ''),
           d.items.map(function (i) { var o = OPR(i.opId); return esc(o ? nomRct(o.recetaId) : '') + ' × ' + fmtN(i.cantidad) + '<div class="sub mono">' + esc(o ? o.lote : '') + '</div>'; }).join(''),
           fmtN(d.items.reduce(function (s, i) { return s + num(i.cantidad); }, 0)), esc(d.remision || '—'), esc(d.placa || '—') + '<div class="sub">' + ckSummary(d.checks) + '</div>',
           '<button class="btn sm" data-act="verDES" data-id="' + d.id + '">Ver</button>' + accionAnular('despachos', d)] };
-      }));
+      }), { sel: true });
   }
 };
 function grupoPT(rid, cant) {
-  var rs = act(S.D.recetas).sort(alfa);
-  return '<tbody class="grp" data-rct="' + (rid || '') + '"><tr class="gh"><td colspan="3"><div class="ghx"><select class="pr" data-chg="desProd" aria-label="Producto"><option value="">Seleccione producto…</option>' + rs.map(function (r) { return opt(r.id, r.nombre + ' · disp. ' + fmtN(stockPT(r.id)) + ' und', rid); }).join('') + '</select>' +
+  var rs = act(S.D.recetas).filter(function (r) { return TP.esRecetaPT(r) || r.id === rid; }).sort(alfa);
+  return '<tbody class="grp" data-rct="' + (rid || '') + '"><tr class="gh"><td colspan="3"><div class="ghx"><select class="pr" data-chg="desProd" aria-label="Producto"><option value="">Seleccione producto…</option>' + rs.map(function (r) { return opt(r.id, r.nombre + ' · disp. ' + fmtN(stockPT(r.id)) + ' ' + unidadRct(r), rid); }).join('') + '</select>' +
     '<label>Cantidad <input type="number" class="cant" min="0" step="1" inputmode="numeric" value="' + (cant || '') + '" data-inp="desCant"></label>' +
     '<button type="button" class="btn sm" data-act="otroLotePT">Agregar otro lote</button><button type="button" class="btn sm ghost danger" data-act="quitarGrupo">Quitar producto</button></div></td></tr>' +
     lineasPT(rid, cant || 0) + '</tbody>';
 }
-function stockTabla() { var rs = act(S.D.recetas).sort(alfa); return '<table>' + (rs.map(function (r) { return '<tr><td>' + esc(r.nombre) + '</td><td class="num"><b>' + fmtN(stockPT(r.id)) + '</b> und</td></tr>'; }).join('') || '<tr><td class="muted">Sin productos.</td></tr>') + '</table>'; }
+function stockTabla() { var rs = act(S.D.recetas).filter(TP.esRecetaPT).sort(alfa); return '<table>' + (rs.map(function (r) { return '<tr><td>' + esc(r.nombre) + '</td><td class="num"><b>' + fmtN(stockPT(r.id)) + '</b> ' + esc(unidadRct(r)) + '</td></tr>'; }).join('') || '<tr><td class="muted">Sin productos.</td></tr>') + '</table>'; }
 function nuevoDES(pre) {
   pre = pre || {};
   if (!act(S.D.clientes).length) { toast('Primero registre un cliente.', 'warn'); return; }
-  if (!act(S.D.producciones).some(function (o) { return dispOP(o) > 0; })) { toast('No hay producto terminado disponible para despachar.', 'warn'); return; }
+  if (!act(S.D.producciones).some(function (o) { var r = RCT(o.recetaId); return (!r || TP.esRecetaPT(r)) && dispOP(o) > 0; })) { toast('No hay producto terminado disponible para despachar.', 'warn'); return; }
   var pd = pre.pedidoId ? PED(pre.pedidoId) : null;
   openModal(pd ? 'Despachar pedido ' + (pd.codigo || '') : 'Nuevo despacho', '<form id="fDES" onsubmit="return false" data-pedido="' + esc(pre.pedidoId || '') + '"><div class="grid">' +
     fld('Fecha', '<input type="date" id="ds_fecha" value="' + TP.hoy() + '">', 'req') +
@@ -346,15 +379,15 @@ V.pedidos = {
     return head('Operación', 'Pedidos', 'Libreta para anotar lo que piden los clientes y no olvidar la fecha de entrega. El inventario no cambia hasta que el pedido se despacha.', '<button class="btn pri" data-act="nuevo" data-coll="pedidos">Anotar pedido</button>') +
       '<div class="kpis"><div class="kpi"><span>Para hoy</span><b class="' + (hoy ? 'warn' : '') + '">' + hoy + '</b><small>entregas de ' + fmtD(h) + '</small></div><div class="kpi"><span>Atrasados</span><b class="' + (atr ? 'bad' : '') + '">' + atr + '</b><small>con fecha vencida sin despachar</small></div><div class="kpi"><span>Próximos 7 días</span><b>' + prox + '</b><small>por preparar</small></div><div class="kpi"><span>Pendientes</span><b>' + pend.length + '</b><small>en total</small></div></div>' +
       '<div class="tabs" role="tablist">' + [['Pendiente', 'Pendientes'], ['Despachado', 'Despachados'], ['Cancelado', 'Cancelados'], ['', 'Todos']].map(function (t) { return '<button role="tab" aria-selected="' + (f.estado === t[0]) + '" data-act="pedTab" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-      '<div class="toolbar"><select data-f="cli" aria-label="Cliente">' + listaOptions(S.D.clientes, f.cli, 'Todos los clientes') + '</select><input type="search" class="w-search" data-f="q" value="' + esc(f.q) + '" placeholder="Código o nota" aria-label="Buscar">' + filtroAnulados(f) + '<span class="grow"></span>' + TBLBTN + '</div><div id="tbl"></div>';
+      '<div class="toolbar"><select data-f="cli" aria-label="Cliente">' + listaOptions(S.D.clientes, f.cli, 'Todos los clientes') + '</select><input type="search" class="w-search" data-f="q" value="' + esc(f.q) + '" placeholder="Código, cliente o nota" aria-label="Buscar"><label class="dt opc">Entrega desde <input type="date" data-f="desde" value="' + esc(f.desde) + '"></label><label class="dt opc">Hasta <input type="date" data-f="hasta" value="' + esc(f.hasta) + '"></label>' + filtroAnulados(f) + '<button class="btn sm ghost opc" data-act="limpiarFiltros">Limpiar filtros</button><span class="grow"></span>' + TBLBTN + '</div><div id="tbl"></div>';
   },
   table: function () {
     var f = F(), q = f.q.trim().toLowerCase();
     if (!S.D.pedidos.length) return empty('No hay pedidos anotados. Cuando un cliente le pida algo, anótelo aquí con la fecha de entrega.', '<button class="btn pri" data-act="nuevo" data-coll="pedidos">Anotar el primer pedido</button>');
-    var rows = S.D.pedidos.filter(function (p) { return (f.anul || !p.anulado) && (!f.estado || p.estado === f.estado) && (!f.cli || p.clienteId === f.cli) && (!q || [p.codigo, p.nota].join(' ').toLowerCase().indexOf(q) >= 0); })
+    var rows = S.D.pedidos.filter(function (p) { return (f.anul || !p.anulado) && (!f.estado || p.estado === f.estado) && (!f.cli || p.clienteId === f.cli) && (!f.desde || p.fechaEntrega >= f.desde) && (!f.hasta || p.fechaEntrega <= f.hasta) && (!q || [p.codigo, p.nota, nomCli(p.clienteId)].join(' ').toLowerCase().indexOf(q) >= 0); })
       .sort(function (a, b) { return f.estado === 'Pendiente' ? String(a.fechaEntrega).localeCompare(String(b.fechaEntrega)) : String(b.fechaEntrega).localeCompare(String(a.fechaEntrega)); });
     if (!rows.length) return empty(f.estado === 'Pendiente' ? 'No hay pedidos pendientes. Todo está despachado.' : 'Ningún pedido coincide.');
-    return tabla([{ h: 'Pedido' }, { h: 'Cliente' }, { h: 'Productos' }, { h: 'Entrega' }, { h: 'Existencias' }, { h: 'Estado' }, { c: 'act' }],
+    return '<p class="count">' + rows.length + ' pedidos</p>' + tabla([{ h: 'Pedido' }, { h: 'Cliente' }, { h: 'Productos' }, { h: 'Entrega' }, { h: 'Existencias' }, { h: 'Estado' }, { c: 'act' }],
       rows.map(function (p) {
         var b = '';
         if (!p.anulado && !p._pend && p.estado === 'Pendiente') b += '<button class="btn sm pri" data-act="despacharPed" data-id="' + p.id + '">Despachar</button><button class="btn sm ghost" data-act="cancelarPed" data-id="' + p.id + '">Cancelar</button>';
@@ -362,13 +395,13 @@ V.pedidos = {
         if (p.estado === 'Pendiente') b += accionEditar('pedidos', p);
         if (p.estado !== 'Despachado') b += accionAnular('pedidos', p);
         var de = p.despachoId ? TP.porId(S.D.despachos, p.despachoId) : null;
-        return { cls: clsFila(p), c: [cod(p) + '<div class="sub">Pedido el ' + fmtD(p.fechaPedido) + '</div>' + marcas(p), '<b>' + esc(nomCli(p.clienteId)) + '</b>' + (p.nota ? '<div class="sub">' + esc(p.nota) + '</div>' : ''),
+        return { id: p.id, cls: clsFila(p), c: [cod(p) + '<div class="sub">Pedido el ' + fmtD(p.fechaPedido) + '</div>' + marcas(p), '<b>' + esc(nomCli(p.clienteId)) + '</b>' + (p.nota ? '<div class="sub">' + esc(p.nota) + '</div>' : ''),
           (p.items || []).map(function (i) { return esc(nomRct(i.recetaId)) + ' × ' + fmtN(i.cantidad); }).join('<br>'), entregaPill(p), p.estado === 'Pendiente' && !p.anulado ? existenciasPedido(p) : '<span class="muted">—</span>',
           estPill(p.estado) + (de ? '<div class="sub">' + esc(de.codigo || '') + '</div>' : '') + (p.motivoEstado ? '<div class="sub">' + esc(p.motivoEstado) + '</div>' : ''), b] };
-      }));
+      }), { sel: true });
   }
 };
-function pedRow(i) { i = i || {}; return '<div class="dr ped"><select class="pp_r" data-chg="pedProd" aria-label="Producto">' + listaOptions(S.D.recetas, i.recetaId, 'Seleccione producto…') + '</select><input type="number" class="pp_q" min="1" step="1" inputmode="numeric" value="' + esc(i.cantidad == null ? '' : i.cantidad) + '" placeholder="Cantidad (und)" aria-label="Cantidad"><span class="u">' + (i.recetaId ? 'Disponible: ' + fmtN(stockPT(i.recetaId)) + ' und' : '') + '</span><button type="button" class="btn sm ghost danger" data-act="quitarFila">Quitar</button></div>'; }
+function pedRow(i) { i = i || {}; return '<div class="dr ped"><select class="pp_r" data-chg="pedProd" aria-label="Producto">' + rctPtOptions(i.recetaId, 'Seleccione producto…') + '</select><input type="number" class="pp_q" min="1" step="1" inputmode="numeric" value="' + esc(i.cantidad == null ? '' : i.cantidad) + '" placeholder="Cantidad (und)" aria-label="Cantidad"><span class="u">' + (i.recetaId ? 'Disponible: ' + fmtN(stockPT(i.recetaId)) + ' ' + esc(unidadRct(RCT(i.recetaId))) : '') + '</span><button type="button" class="btn sm ghost danger" data-act="quitarFila">Quitar</button></div>'; }
 FORMS.pedidos = function (id) {
   if (!act(S.D.clientes).length) { toast('Primero registre el cliente en «Clientes».', 'warn'); return; }
   if (!act(S.D.recetas).length) { toast('Primero registre los productos en «Recetas y productos».', 'warn'); return; }

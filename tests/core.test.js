@@ -194,5 +194,40 @@ seccion('Validación en la app = validación en el servidor');
 const recX = TP.limpiar('bajas', { fecha: TP.hoy(), tipo: 'PT', refId: idOP, cantidad: 1e6, motivo: 'Vencimiento' });
 ok(/solo tiene/.test(TP.validar(D4, 'bajas', recX)), 'la app puede validar antes de enviar');
 
+seccion('Recetas semielaboradas (vuelven como materia prima) y estandarización');
+const idSalsa = TP.uid();
+r = call({ accion: 'escribir', token: tCarlos, plantaId: pl1, op: 'crear', coll: 'recetas', rec: { id: idSalsa, nombre: 'Salsa especial', destino: 'MP', unidad: 'kg', rendimiento: 10, vidaUtil: 15, ingredientes: [{ insumoId: harina.id, cantidad: 2 }], pasos: [{ texto: 'Mezclar', parametro: '75 °C', pcc: true }] } });
+ok(r.ok && r.data.rec.destino === 'MP' && r.data.rec.unidad === 'kg', 'crea receta semielaborada MP en kg: ' + r.error);
+const idFinal = TP.uid();
+r = call({ accion: 'escribir', token: tCarlos, plantaId: pl1, op: 'crear', coll: 'recetas', rec: { id: idFinal, nombre: 'Producto con salsa', destino: 'PT', unidad: 'und', rendimiento: 50, vidaUtil: 10, ingredientes: [{ insumoId: harina.id, cantidad: 3 }, { recetaId: idSalsa, cantidad: 2 }], pasos: [] } });
+ok(r.ok && r.data.rec.ingredientes.some(i => i.recetaId === idSalsa), 'crea receta final que usa salsa semielaborada: ' + r.error);
+// Referencia circular rechazada
+r = call({ accion: 'escribir', token: tJefe, plantaId: pl1, op: 'editar', coll: 'recetas', rec: { id: idSalsa, nombre: 'Salsa especial', destino: 'MP', unidad: 'kg', rendimiento: 10, vidaUtil: 15, ingredientes: [{ insumoId: harina.id, cantidad: 2 }, { recetaId: idSalsa, cantidad: 1 }], pasos: [] }, motivo: 'Prueba ciclo' });
+ok(!r.ok && /sí misma/.test(r.error), 'rechaza receta que se usa a sí misma');
+// No permite quitar marca MP si otra receta la usa
+r = call({ accion: 'escribir', token: tJefe, plantaId: pl1, op: 'editar', coll: 'recetas', rec: { id: idSalsa, nombre: 'Salsa especial', destino: 'PT', unidad: 'kg', rendimiento: 10, vidaUtil: 15, ingredientes: [{ insumoId: harina.id, cantidad: 2 }], pasos: [] }, motivo: 'Cambio destino' });
+ok(!r.ok && /utiliza como ingrediente/.test(r.error), 'impide quitar destino MP si otra receta la usa');
+// Producir salsa y consumirla en producto final
+r = call({ accion: 'pull', token: tCarlos, plantaId: pl1 }); const D5 = r.data.colecciones; TP.tocar(D5);
+const loteH = TP.lotesDisp(D5, harina.id)[0];
+const idOPSalsa = TP.uid();
+r = call({ accion: 'escribir', token: tCarlos, plantaId: pl1, op: 'crear', coll: 'producciones', rec: { id: idOPSalsa, fecha: TP.hoy(), recetaId: idSalsa, tandas: 1, consumos: [{ insumoId: harina.id, recepcionId: loteH.id, cantidad: 2 }], pasos: [{ texto: 'Mezclar', parametro: '75 °C', pcc: true, valor: '78 °C', cumple: true }], cantidadProducida: 10 } });
+ok(r.ok, 'produce lote de salsa semielaborada: ' + r.error);
+const idOPFinal = TP.uid();
+r = call({ accion: 'escribir', token: tCarlos, plantaId: pl1, op: 'crear', coll: 'producciones', rec: { id: idOPFinal, fecha: TP.hoy(), recetaId: idFinal, tandas: 1, consumos: [{ insumoId: harina.id, recepcionId: loteH.id, cantidad: 3 }, { recetaId: idSalsa, opOrigenId: idOPSalsa, cantidad: 2 }], pasos: [], cantidadProducida: 50 } });
+ok(r.ok, 'produce lote final consumiendo lote de salsa: ' + r.error);
+r = call({ accion: 'pull', token: tCarlos, plantaId: pl1 }); const D6 = r.data.colecciones; TP.tocar(D6);
+eq(TP.dispOP(D6, D6.producciones.find(x => x.id === idOPSalsa)), 8, 'descuenta salsa usada como materia prima (10 - 2 = 8)');
+eq(TP.pendEmp(D6, D6.producciones.find(x => x.id === idOPSalsa)), 0, 'salsa MP sin empaques no queda pendiente por empacar');
+r = call({ accion: 'escribir', token: tCarlos, plantaId: pl1, op: 'crear', coll: 'despachos', rec: { id: TP.uid(), fecha: TP.hoy(), clienteId: cli.id, items: [{ opId: idOPSalsa, cantidad: 1 }] } });
+ok(!r.ok && /materia prima interna/.test(r.error), 'impide despachar receta marcada solo como MP interna');
+r = call({ accion: 'escribir', token: tJefe, plantaId: pl1, op: 'anular', coll: 'producciones', id: idOPSalsa, motivo: 'Prueba' });
+ok(!r.ok && /usado en otra producción/.test(r.error), 'impide anular lote de salsa ya consumido en otro producto');
+// Baja por estandarización de inventario
+r = call({ accion: 'escribir', token: tCarlos, plantaId: pl1, op: 'crear', coll: 'bajas', rec: { id: TP.uid(), fecha: TP.hoy(), tipo: 'PT', refId: idOPSalsa, cantidad: 1.5, motivo: 'Estandarización de inventario', obs: 'Conteo físico 6.5 kg' } });
+ok(r.ok, 'registra baja por estandarización en semielaborado: ' + r.error);
+r = call({ accion: 'pull', token: tCarlos, plantaId: pl1 }); const D7 = r.data.colecciones; TP.tocar(D7);
+eq(TP.dispOP(D7, D7.producciones.find(x => x.id === idOPSalsa)), 6.5, 'saldo exacto tras baja por estandarización (8 - 1.5 = 6.5)');
+
 console.log('\n' + (total - fallos) + ' de ' + total + ' pruebas correctas.');
 process.exit(fallos ? 1 : 0);

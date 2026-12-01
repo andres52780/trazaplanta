@@ -24,7 +24,7 @@ var S = {
   online: true,
   enviando: false, cargando: false,
   ultimaSync: 0,
-  view: 'inicio', f: {},
+  view: 'inicio', f: {}, sel: {},
   sucio: false,         // hay cambios que pintar cuando se cierre la ventana abierta
   installEvt: null,
   oculto: 0             // momento en que la app pasó a segundo plano
@@ -109,7 +109,7 @@ function iniciarSesion(usuario, clave) {
 }
 function cerrarSesion() {
   var p = S.ses ? llamar({ accion: 'salir' }).catch(function () { /* sin conexión: igual se cierra */ }) : Promise.resolve();
-  return p.then(function () { S.ses = null; S.D = null; S.plantaId = null; S.outbox = []; S.f = {}; LS.del('tp.ses'); });
+  return p.then(function () { S.ses = null; S.D = null; S.plantaId = null; S.outbox = []; S.f = {}; S.sel = {}; LS.del('tp.ses'); });
 }
 function sesionExpirada() {
   S.ses = null; S.D = null; S.plantaId = null; LS.del('tp.ses');
@@ -129,7 +129,7 @@ function ping(apertura) {
 
 // ---------- Planta abierta
 function abrirPlanta(id) {
-  S.plantaId = id; S.D = null; S.desde = 0;
+  S.plantaId = id; S.D = null; S.desde = 0; S.sel = {};
   LS.set('tp.planta.' + S.ses.usuario.usuario, id);
   render();
   return KV.get(claveDatos(id)).then(function (c) {

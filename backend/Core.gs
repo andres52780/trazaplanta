@@ -16,7 +16,7 @@
 var TP = (function () {
   'use strict';
 
-  var VERSION = '2.0.0';
+  var VERSION = '2.1.0';
 
   // ------------------------------------------------------------------
   // Catálogos fijos
@@ -38,7 +38,9 @@ var TP = (function () {
   ];
   var UNIDADES = ['kg', 'g', 'L', 'mL', 'und', 'm', 'rollo', 'caja', 'bulto'];
   var ALMAC = ['Ambiente, lugar seco y fresco', 'Refrigeración (0 a 4 °C)', 'Congelación (−18 °C o menos)', 'Bodega de empaques', 'Bodega de químicos (separada)'];
-  var MOTIVOS = ['Vencimiento', 'Daño o rotura', 'Derrame', 'Contaminación o no conformidad', 'Merma de almacenamiento', 'Devolución a proveedor', 'Ajuste por conteo físico', 'Muestra de laboratorio', 'Otro'];
+  var MOTIVOS = ['Vencimiento', 'Daño o rotura', 'Derrame', 'Contaminación o no conformidad', 'Merma de almacenamiento', 'Devolución a proveedor', 'Ajuste por conteo físico', 'Estandarización de inventario', 'Muestra de laboratorio', 'Otro'];
+  var DESTINOS_RCT = ['PT', 'MP', 'AMBOS'];
+  var DESTINOS_LBL = { PT: 'Producto terminado', MP: 'Materia prima (semielaborado)', AMBOS: 'Producto terminado y materia prima' };
   var ESTADOS_PROV = ['Aprobado', 'En evaluación', 'Suspendido'];
   var ESTADOS_REC = ['Aprobado', 'Condicionado', 'Rechazado'];
   var ESTADOS_PED = ['Pendiente', 'Despachado', 'Cancelado'];
@@ -76,6 +78,10 @@ var TP = (function () {
   function tipoPorNombre(k) { for (var i = 0; i < TIPOS.length; i++) if (TIPOS[i].k === k) return TIPOS[i]; return null; }
   function esEmpaque(ins) { return !!ins && String(ins.tipo || '').indexOf('Empaque') === 0; }
   function checksPara(ins) { if (!ins) return []; if (esEmpaque(ins)) return CK_EMP; if (ins.tipo === 'Otro insumo') return CK_OTRO; return CK_ALIM; }
+  function destinoReceta(r) { var d = r && r.destino; return DESTINOS_RCT.indexOf(d) >= 0 ? d : 'PT'; }
+  function unidadReceta(r) { return (r && r.unidad) || 'und'; }
+  function esRecetaPT(r) { var d = destinoReceta(r); return d === 'PT' || d === 'AMBOS'; }
+  function esRecetaMP(r) { var d = destinoReceta(r); return d === 'MP' || d === 'AMBOS'; }
   function plural(coll, n) { var p = NOMBRES[coll] || [coll, coll]; return n === 1 ? p[0] : p[1]; }
   function detalleTxt(det) {
     if (!det) return '';
@@ -165,8 +171,13 @@ var TP = (function () {
     var v = VERS ? (VERS.get(D) || 0) : -1;
     var c = IDXC ? IDXC.get(D) : null;
     if (c && c.v === v && v !== -1) return c;
-    var I = { v: v, uso: {}, bjL: {}, desp: {}, bjO: {}, emp: {} };
-    act(D.producciones).forEach(function (o) { (o.consumos || []).forEach(function (x) { I.uso[x.recepcionId] = (I.uso[x.recepcionId] || 0) + num(x.cantidad); }); });
+    var I = { v: v, uso: {}, bjL: {}, desp: {}, bjO: {}, emp: {}, usoOP: {} };
+    act(D.producciones).forEach(function (o) {
+      (o.consumos || []).forEach(function (x) {
+        if (x.opOrigenId) I.usoOP[x.opOrigenId] = (I.usoOP[x.opOrigenId] || 0) + num(x.cantidad);
+        else if (x.recepcionId) I.uso[x.recepcionId] = (I.uso[x.recepcionId] || 0) + num(x.cantidad);
+      });
+    });
     act(D.empaques).forEach(function (e) {
       I.emp[e.opId] = (I.emp[e.opId] || 0) + num(e.unidades);
       (e.lineas || []).forEach(function (l) { I.uso[l.recepcionId] = (I.uso[l.recepcionId] || 0) + num(l.cantidad) + num(l.danados); });
@@ -189,8 +200,14 @@ var TP = (function () {
   function despOP(D, id) { return n3(idx(D).desp[id] || 0); }
   function bajasOP(D, id) { return n3(idx(D).bjO[id] || 0); }
   function empOP(D, id) { return n3(idx(D).emp[id] || 0); }
-  function dispOP(D, o) { if (!o || o.anulado) return 0; return n3(num(o.cantidadProducida) - despOP(D, o.id) - bajasOP(D, o.id)); }
-  function pendEmp(D, o) { if (!o || o.anulado) return 0; return n3(num(o.cantidadProducida) - empOP(D, o.id)); }
+  function usoOP(D, id) { return n3(idx(D).usoOP[id] || 0); }
+  function dispOP(D, o) { if (!o || o.anulado) return 0; return n3(num(o.cantidadProducida) - despOP(D, o.id) - bajasOP(D, o.id) - usoOP(D, o.id)); }
+  function pendEmp(D, o) {
+    if (!o || o.anulado) return 0;
+    var rc = porId(D.recetas, o.recetaId);
+    if (rc && destinoReceta(rc) === 'MP' && !(rc.empaques && rc.empaques.length)) return 0;
+    return Math.max(0, n3(num(o.cantidadProducida) - empOP(D, o.id) - usoOP(D, o.id)));
+  }
   function lotesPT(D, rid) { return act(D.producciones).filter(function (o) { return o.recetaId === rid && dispOP(D, o) > 0; }).sort(function (a, b) { return String(a.fechaVenc || '9999').localeCompare(String(b.fechaVenc || '9999')) || String(a.fecha).localeCompare(String(b.fecha)); }); }
   function stockPT(D, rid) { return n3(act(D.producciones).filter(function (o) { return o.recetaId === rid; }).reduce(function (s, o) { return s + dispOP(D, o); }, 0)); }
   // Reparte una cantidad entre lotes en orden FEFO. Devuelve {lineas:[{id,cantidad}], faltante}
@@ -235,9 +252,9 @@ var TP = (function () {
     insumos: { nombre: 't120', tipo: 't60', unidad: 't20', stockMin: 'n', almacenamiento: 't80', alergenos: 't200', especificacion: 't1000' },
     proveedores: { nombre: 't120', nit: 't40', contacto: 't80', telefono: 't60', correo: 't120', ciudad: 't80', estado: 't30', insumos: ['t60'], obs: 't1000' },
     clientes: { nombre: 't120', nit: 't40', contacto: 't80', telefono: 't60', correo: 't120', direccion: 't200', habituales: [{ recetaId: 't60', cantidad: 'n' }], obs: 't1000' },
-    recetas: { nombre: 't120', presentacion: 't120', rendimiento: 'n', vidaUtil: 'n', almacenamiento: 't80', ingredientes: [{ insumoId: 't60', cantidad: 'n' }], pasos: [{ texto: 't300', parametro: 't200', pcc: 'b' }], empaques: [{ insumoId: 't60', upe: 'n' }], obs: 't1000' },
+    recetas: { nombre: 't120', presentacion: 't120', destino: 't10', unidad: 't20', rendimiento: 'n', vidaUtil: 'n', almacenamiento: 't80', ingredientes: [{ insumoId: 't60', recetaId: 't60', cantidad: 'n' }], pasos: [{ texto: 't300', parametro: 't200', pcc: 'b' }], empaques: [{ insumoId: 't60', upe: 'n' }], obs: 't1000' },
     recepciones: { fecha: 't10', insumoId: 't60', proveedorId: 't60', loteProveedor: 't60', loteInterno: 't60', cantidad: 'n', factura: 't60', fechaFab: 't10', fechaVenc: 't10', temperatura: 't20', checks: CHK, estado: 't20', recibio: 't80', obs: 't1000' },
-    producciones: { fecha: 't10', recetaId: 't60', tandas: 'n', lote: 't60', fechaVenc: 't10', responsable: 't80', consumos: [{ insumoId: 't60', recepcionId: 't60', cantidad: 'n' }], pasos: [{ texto: 't300', parametro: 't200', pcc: 'b', valor: 't200', cumple: 'b' }], cantidadProducida: 'n', merma: 'n', obs: 't1000' },
+    producciones: { fecha: 't10', recetaId: 't60', tandas: 'n', lote: 't60', fechaVenc: 't10', responsable: 't80', consumos: [{ insumoId: 't60', recetaId: 't60', recepcionId: 't60', opOrigenId: 't60', cantidad: 'n' }], pasos: [{ texto: 't300', parametro: 't200', pcc: 'b', valor: 't200', cumple: 'b' }], cantidadProducida: 'n', merma: 'n', obs: 't1000' },
     empaques: { fecha: 't10', opId: 't60', unidades: 'n', lineas: [{ insumoId: 't60', upe: 'n', requeridos: 'n', recepcionId: 't60', cantidad: 'n', danados: 'n' }], checks: CHK, peso: 't120', responsable: 't80', obs: 't1000' },
     despachos: { fecha: 't10', clienteId: 't60', pedidoId: 't60', remision: 't60', items: [{ opId: 't60', cantidad: 'n' }], placa: 't20', conductor: 't80', temperatura: 't20', responsable: 't80', checks: CHK, obs: 't1000' },
     pedidos: { clienteId: 't60', fechaPedido: 't10', fechaEntrega: 't10', items: [{ recetaId: 't60', cantidad: 'n' }], nota: 't500', recibio: 't80' },
@@ -269,13 +286,17 @@ var TP = (function () {
         break;
       case 'clientes': r.habituales = r.habituales.filter(function (h) { return h.recetaId && h.cantidad > 0; }); break;
       case 'recetas':
-        r.ingredientes = r.ingredientes.filter(function (i) { return i.insumoId && i.cantidad > 0; });
+        if (DESTINOS_RCT.indexOf(r.destino) < 0) r.destino = 'PT';
+        if (!r.unidad || UNIDADES.indexOf(r.unidad) < 0) r.unidad = 'und';
+        r.ingredientes = r.ingredientes.filter(function (i) { return (i.insumoId || i.recetaId) && i.cantidad > 0; })
+          .map(function (i) { return i.recetaId ? { insumoId: '', recetaId: i.recetaId, cantidad: i.cantidad } : { insumoId: i.insumoId, recetaId: '', cantidad: i.cantidad }; });
         r.pasos = r.pasos.filter(function (p) { return p.texto; });
         r.empaques = r.empaques.filter(function (e) { return e.insumoId; });
         break;
       case 'recepciones': if (!r.estado) r.estado = 'Aprobado'; break;
       case 'producciones':
-        r.consumos = r.consumos.filter(function (c) { return c.cantidad > 0; });
+        r.consumos = r.consumos.filter(function (c) { return c.cantidad > 0; })
+          .map(function (c) { return c.recetaId ? { insumoId: '', recetaId: c.recetaId, recepcionId: '', opOrigenId: c.opOrigenId || '', cantidad: c.cantidad } : { insumoId: c.insumoId || '', recetaId: '', recepcionId: c.recepcionId || '', opOrigenId: '', cantidad: c.cantidad }; });
         if (!r.fechaVenc) { var rc = porId(D.recetas, r.recetaId); if (rc && num(rc.vidaUtil) > 0 && esFecha(r.fecha)) r.fechaVenc = sumarDias(r.fecha, rc.vidaUtil); }
         break;
       case 'empaques':
@@ -298,10 +319,33 @@ var TP = (function () {
     var v = String(valor || '').trim().toLowerCase();
     return !(lista || []).some(function (x) { return x.id !== id && String(x[campo] || '').trim().toLowerCase() === v; });
   }
+  function hayCicloReceta(D, id, ingredientes) {
+    if (!id) return false;
+    var vis = {}, cola = (ingredientes || []).map(function (i) { return i.recetaId; }).filter(Boolean);
+    while (cola.length) {
+      var cur = cola.shift();
+      if (cur === id) return true;
+      if (vis[cur]) continue;
+      vis[cur] = 1;
+      var sub = porId(D.recetas, cur);
+      if (sub) (sub.ingredientes || []).forEach(function (i) { if (i.recetaId && !vis[i.recetaId]) cola.push(i.recetaId); });
+    }
+    return false;
+  }
   function checkLotesMP(D, lineas, permitirEmpaque) {
-    var tot = {};
+    var totMP = {}, totOP = {};
     for (var i = 0; i < lineas.length; i++) {
       var c = lineas[i], uso = num(c.cantidad) + num(c.danados);
+      if (c.recetaId) {
+        if (permitirEmpaque === true) return 'Una receta semielaborada no puede usarse como empaque.';
+        var sub = porId(D.recetas, c.recetaId), op = porId(D.producciones, c.opOrigenId);
+        if (!sub) return 'Una de las recetas semielaboradas ya no existe en el catálogo.';
+        if (!op || op.anulado) return 'Falta seleccionar el lote de ' + sub.nombre + ', o el lote fue anulado.';
+        if (op.recetaId !== c.recetaId) return 'El lote ' + op.lote + ' no corresponde a ' + sub.nombre + '.';
+        if (uso < 0) return 'Cantidad no válida para ' + sub.nombre + '.';
+        totOP[op.id] = (totOP[op.id] || 0) + uso;
+        continue;
+      }
       var rec = porId(D.recepciones, c.recepcionId), ins = porId(D.insumos, c.insumoId);
       if (!ins) return 'Uno de los insumos ya no existe en el catálogo.';
       if (!rec || rec.anulado) return 'Falta seleccionar el lote de ' + ins.nombre + ', o el lote fue anulado.';
@@ -309,11 +353,15 @@ var TP = (function () {
       if (rec.insumoId !== c.insumoId) return 'El lote ' + rec.loteInterno + ' no corresponde a ' + ins.nombre + '.';
       if (permitirEmpaque === true && !esEmpaque(ins)) return ins.nombre + ' no es un empaque.';
       if (uso < 0) return 'Cantidad no válida para ' + ins.nombre + '.';
-      tot[rec.id] = (tot[rec.id] || 0) + uso;
+      totMP[rec.id] = (totMP[rec.id] || 0) + uso;
     }
-    for (var k in tot) {
+    for (var k in totMP) {
       var rr = porId(D.recepciones, k), d = dispLote(D, rr), iz = porId(D.insumos, rr.insumoId);
-      if (tot[k] > d + 1e-9) return 'El lote ' + rr.loteInterno + ' de ' + (iz ? iz.nombre : '') + ' solo tiene ' + fmt(d) + ' ' + (iz ? iz.unidad : '') + ' disponibles.';
+      if (totMP[k] > d + 1e-9) return 'El lote ' + rr.loteInterno + ' de ' + (iz ? iz.nombre : '') + ' solo tiene ' + fmt(d) + ' ' + (iz ? iz.unidad : '') + ' disponibles.';
+    }
+    for (var k2 in totOP) {
+      var op2 = porId(D.producciones, k2), d2 = dispOP(D, op2), rc2 = porId(D.recetas, op2.recetaId);
+      if (totOP[k2] > d2 + 1e-9) return 'El lote ' + op2.lote + ' de ' + (rc2 ? rc2.nombre : '') + ' solo tiene ' + fmt(d2) + ' ' + unidadReceta(rc2) + ' disponibles.';
     }
     return '';
   }
@@ -337,18 +385,35 @@ var TP = (function () {
       for (var i = 0; i < r.habituales.length; i++) if (!porId(D.recetas, r.habituales[i].recetaId)) return 'Uno de los productos del pedido habitual ya no existe.';
       return '';
     },
-    recetas: function (D, r) {
+    recetas: function (D, r, prev) {
       if (!r.nombre) return 'Escriba el nombre del producto.';
       if (!unico(D.recetas, 'nombre', r.nombre, r.id)) return 'Ya existe una receta con ese nombre.';
-      if (!(r.rendimiento > 0)) return 'Indique cuántas unidades rinde una tanda.';
+      if (DESTINOS_RCT.indexOf(r.destino) < 0) return 'Seleccione el destino de la receta.';
+      if (UNIDADES.indexOf(r.unidad) < 0) return 'Seleccione la unidad de rendimiento.';
+      if (!(r.rendimiento > 0)) return 'Indique cuánto rinde una tanda.';
       if (r.vidaUtil < 0) return 'La vida útil no puede ser negativa.';
       if (!r.ingredientes.length) return 'Agregue al menos un ingrediente con su cantidad.';
       var vistos = {};
       for (var i = 0; i < r.ingredientes.length; i++) {
-        var ins = porId(D.insumos, r.ingredientes[i].insumoId);
-        if (!ins) return 'Uno de los ingredientes ya no existe en el catálogo.';
-        if (vistos[ins.id]) return 'El ingrediente «' + ins.nombre + '» está repetido. Sume las cantidades en una sola fila.';
-        vistos[ins.id] = 1;
+        var it = r.ingredientes[i];
+        if (it.recetaId) {
+          var sub = porId(D.recetas, it.recetaId);
+          if (!sub) return 'Una de las recetas usadas como materia prima ya no existe.';
+          if (sub.id === r.id) return 'Una receta no puede usarse a sí misma como ingrediente.';
+          if (!esRecetaMP(sub)) return '«' + sub.nombre + '» no está marcada como materia prima (semielaborado).';
+          if (vistos['R:' + sub.id]) return 'El ingrediente «' + sub.nombre + '» está repetido. Sume las cantidades en una sola fila.';
+          vistos['R:' + sub.id] = 1;
+        } else {
+          var ins = porId(D.insumos, it.insumoId);
+          if (!ins) return 'Uno de los ingredientes ya no existe en el catálogo.';
+          if (vistos['I:' + ins.id]) return 'El ingrediente «' + ins.nombre + '» está repetido. Sume las cantidades en una sola fila.';
+          vistos['I:' + ins.id] = 1;
+        }
+      }
+      if (hayCicloReceta(D, r.id, r.ingredientes)) return 'Referencia circular: una receta semielaborada no puede depender de sí misma.';
+      if (prev && esRecetaMP(prev) && !esRecetaMP(r)) {
+        var usadaPor = act(D.recetas).filter(function (x) { return x.id !== r.id && (x.ingredientes || []).some(function (it) { return it.recetaId === r.id; }); })[0];
+        if (usadaPor) return 'No puede quitar el uso como materia prima: la receta «' + usadaPor.nombre + '» la utiliza como ingrediente.';
       }
       for (var j = 0; j < r.empaques.length; j++) {
         var em = porId(D.insumos, r.empaques[j].insumoId);
@@ -417,9 +482,11 @@ var TP = (function () {
       for (var i = 0; i < r.items.length; i++) {
         var o = porId(D.producciones, r.items[i].opId);
         if (!o || o.anulado) return 'Falta seleccionar el lote de un producto, o el lote fue anulado.';
+        var rc = porId(D.recetas, o.recetaId);
+        if (rc && !esRecetaPT(rc)) return '«' + rc.nombre + '» es materia prima interna y no se despacha a clientes.';
         tot[o.id] = (tot[o.id] || 0) + r.items[i].cantidad;
       }
-      for (var k in tot) { var op = porId(D.producciones, k), d = dispOP(D, op); if (tot[k] > d + 1e-9) return 'El lote ' + op.lote + ' solo tiene ' + fmt(d) + ' und disponibles.'; }
+      for (var k in tot) { var op = porId(D.producciones, k), d = dispOP(D, op), rc2 = porId(D.recetas, op.recetaId); if (tot[k] > d + 1e-9) return 'El lote ' + op.lote + ' solo tiene ' + fmt(d) + ' ' + unidadReceta(rc2) + ' disponibles.'; }
       if (r.pedidoId) {
         var pd = porId(D.pedidos, r.pedidoId);
         if (!pd || pd.anulado) return 'El pedido asociado ya no existe.';
@@ -435,7 +502,11 @@ var TP = (function () {
       if (!esFecha(r.fechaEntrega)) return 'Indique la fecha de entrega.';
       if (r.fechaEntrega < r.fechaPedido) return 'La fecha de entrega no puede ser anterior a la del pedido.';
       if (!r.items.length) return 'Agregue al menos un producto con su cantidad.';
-      for (var i = 0; i < r.items.length; i++) if (!porId(D.recetas, r.items[i].recetaId)) return 'Uno de los productos ya no existe.';
+      for (var i = 0; i < r.items.length; i++) {
+        var rc = porId(D.recetas, r.items[i].recetaId);
+        if (!rc) return 'Uno de los productos ya no existe.';
+        if (!esRecetaPT(rc)) return '«' + rc.nombre + '» es materia prima interna y no se vende en pedidos.';
+      }
       return '';
     },
     bajas: function (D, r) {
@@ -461,7 +532,7 @@ var TP = (function () {
   }
   function dependencias(D, coll, r) {
     if (coll === 'recepciones' && (usoLote(D, r.id) > 0 || bajasLote(D, r.id) > 0)) return 'No se puede anular: el lote ' + r.loteInterno + ' ya tiene consumos o bajas. Anule primero esos registros.';
-    if (coll === 'producciones' && (act(D.empaques).some(function (e) { return e.opId === r.id; }) || despOP(D, r.id) > 0 || bajasOP(D, r.id) > 0)) return 'No se puede anular: el lote ' + r.lote + ' ya fue empacado, despachado o tiene bajas. Anule primero esos registros.';
+    if (coll === 'producciones' && (act(D.empaques).some(function (e) { return e.opId === r.id; }) || despOP(D, r.id) > 0 || bajasOP(D, r.id) > 0 || usoOP(D, r.id) > 0)) return 'No se puede anular: el lote ' + r.lote + ' ya fue usado en otra producción, empacado, despachado o tiene bajas. Anule primero esos registros.';
     if (coll === 'pedidos' && r.estado === 'Despachado') return 'Este pedido ya fue despachado. Anule primero el despacho.';
     return '';
   }
@@ -871,14 +942,14 @@ var TP = (function () {
 
   return {
     VERSION: VERSION, COLECCIONES: COLECCIONES, CATALOGOS: CATALOGOS, EDITABLES: EDITABLES, HOJA: HOJA, NOMBRES: NOMBRES,
-    TIPOS: TIPOS, UNIDADES: UNIDADES, ALMAC: ALMAC, MOTIVOS: MOTIVOS, ESTADOS_PROV: ESTADOS_PROV, ESTADOS_REC: ESTADOS_REC, ESTADOS_PED: ESTADOS_PED, ROLES: ROLES,
+    TIPOS: TIPOS, UNIDADES: UNIDADES, ALMAC: ALMAC, MOTIVOS: MOTIVOS, ESTADOS_PROV: ESTADOS_PROV, ESTADOS_REC: ESTADOS_REC, ESTADOS_PED: ESTADOS_PED, DESTINOS_RCT: DESTINOS_RCT, DESTINOS_LBL: DESTINOS_LBL, ROLES: ROLES,
     CK_ALIM: CK_ALIM, CK_EMP: CK_EMP, CK_OTRO: CK_OTRO, CK_EMQ: CK_EMQ, CK_DES: CK_DES,
     z2: z2, hoy: hoy, hora: hora, marcaLocal: marcaLocal, parseF: parseF, sumarDias: sumarDias, difDias: difDias, yymmdd: yymmdd,
     n3: n3, num: num, txt: txt, fmt: fmt, esFecha: esFecha, act: act, porId: porId, copia: copia, uid: uid, plural: plural, detalleTxt: detalleTxt,
-    tipoPorNombre: tipoPorNombre, esEmpaque: esEmpaque, checksPara: checksPara,
+    tipoPorNombre: tipoPorNombre, esEmpaque: esEmpaque, checksPara: checksPara, destinoReceta: destinoReceta, unidadReceta: unidadReceta, esRecetaPT: esRecetaPT, esRecetaMP: esRecetaMP,
     sha256: sha256, hashClave: hashClave, claveTemporal: claveTemporal, crearUsuarioObj: crearUsuarioObj,
     tocar: tocar, usoLote: usoLote, bajasLote: bajasLote, dispLote: dispLote, stockInsumo: stockInsumo, fefo: fefo, lotesDisp: lotesDisp,
-    despOP: despOP, bajasOP: bajasOP, empOP: empOP, dispOP: dispOP, pendEmp: pendEmp, lotesPT: lotesPT, stockPT: stockPT, asignarFEFO: asignarFEFO,
+    despOP: despOP, bajasOP: bajasOP, empOP: empOP, usoOP: usoOP, dispOP: dispOP, pendEmp: pendEmp, lotesPT: lotesPT, stockPT: stockPT, asignarFEFO: asignarFEFO,
     siguienteCodigo: siguienteCodigo, prefijo: prefijo, genLoteMP: genLoteMP, genLotePT: genLotePT,
     limpiar: limpiar, preparar: preparar, validar: validar, asignar: asignar, dependencias: dependencias,
     puede: puede, accesoPlanta: accesoPlanta,

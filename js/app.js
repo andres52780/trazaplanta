@@ -7,9 +7,9 @@
 var LOGO = '<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M3 7.5A3.5 3.5 0 0 1 6.5 4H17l12 12-13 13L3 16z" fill="#0D6A62"/><circle cx="9.5" cy="10.5" r="2.4" fill="#fff"/><path d="M12.5 18.5l3.2 3.2 6.3-7" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 var TITULOS = { maestro: 'Panel maestro', usuarios: 'Usuarios', inicio: 'Panel de la planta', insumos: 'Materias primas e insumos', proveedores: 'Proveedores', clientes: 'Clientes', recetas: 'Recetas y productos', recepcion: 'Recepción de insumos', produccion: 'Producción', empaque: 'Empaque', despacho: 'Despacho', pedidos: 'Pedidos', inventario: 'Inventario', trazabilidad: 'Trazabilidad', guia: 'Guía técnica', cuenta: 'Mi cuenta' };
 var DEF = {
-  insumos: { q: '', tipo: '', orden: 'alfa', anul: false }, proveedores: { q: '', anul: false }, clientes: { q: '', anul: false }, recetas: { q: '', anul: false },
-  recepcion: { ins: '', prv: '', estado: '', q: '', desde: '', hasta: '', anul: false }, produccion: { q: '', rct: '', anul: false }, empaque: { q: '', anul: false },
-  despacho: { q: '', cli: '', anul: false }, pedidos: { q: '', cli: '', estado: 'Pendiente', anul: false }, inventario: { tab: 'resumen', q: '', tipo: '', ins: '', agot: false, anul: false },
+  insumos: { q: '', tipo: '', stock: '', orden: 'alfa', anul: false }, proveedores: { q: '', estado: '', anul: false }, clientes: { q: '', orden: 'alfa', anul: false }, recetas: { q: '', destino: '', anul: false },
+  recepcion: { ins: '', prv: '', estado: '', q: '', desde: '', hasta: '', anul: false }, produccion: { q: '', rct: '', destino: '', desde: '', hasta: '', anul: false }, empaque: { q: '', rct: '', estado: '', desde: '', hasta: '', anul: false },
+  despacho: { q: '', cli: '', desde: '', hasta: '', anul: false }, pedidos: { q: '', cli: '', estado: 'Pendiente', desde: '', hasta: '', anul: false }, inventario: { tab: 'resumen', q: '', tipo: '', ins: '', estado: '', destino: '', motivo: '', desde: '', hasta: '', agot: false, anul: false },
   trazabilidad: { q: '' }, maestro: { pl: '', desde: '', hasta: '' }, usuarios: { pl: '', q: '', inac: false }
 };
 function F(v) {
@@ -59,6 +59,7 @@ function renderSide() {
       : '<div class="plant"><span>Planta</span><b>' + esc(nombrePlanta() || '—') + '</b></div>') +
     '<div class="who"><span class="av">' + esc(iniciales(u.nombre)) + '</span><div><b>' + esc(u.nombre) + '</b><small>' + esc(TP.ROLES[u.rol] || '') + '</small></div></div>' +
     '<button class="sync" data-act="ir" data-v="cuenta">' + estadoSync().html + '</button>' +
+    (S.plantaId && S.D ? '<button class="btn sm side-baja" data-act="nuevaBaja">Dar de baja / Merma rápida</button>' : '') +
     '<nav class="nav" aria-label="Módulos">' + navGrupos().map(function (g) {
       return '<div class="nav-g"><div class="gl">' + g.g + '</div>' + g.items.map(function (it) {
         var b = it[0] === 'pedidos' && urg ? '<span class="badge" title="Pedidos para hoy o atrasados">' + urg + '</span>' : it[0] === 'cuenta' && errs ? '<span class="badge">' + errs + '</span>' : '<span></span>';
@@ -69,7 +70,7 @@ function renderSide() {
 function renderTop() {
   var t = $('#top'); if (!t) return;
   var e = estadoSync();
-  t.innerHTML = '<button class="btn sm" data-act="menu" aria-label="Abrir menú">Menú</button><div class="tt"><b>' + esc(tituloVista()) + '</b><small>' + esc(nombrePlanta() || 'TrazaPlanta') + '</small></div><button class="btn sm ghost" data-act="ir" data-v="cuenta" id="topSync" aria-label="' + esc(e.txt) + '"><span class="dot ' + e.cls + '"></span></button>';
+  t.innerHTML = '<button class="btn sm" data-act="menu" aria-label="Abrir menú">Menú</button><div class="tt"><b>' + esc(tituloVista()) + '</b><small>' + esc(nombrePlanta() || 'TrazaPlanta') + '</small></div>' + (S.plantaId && S.D ? '<button class="btn sm" data-act="nuevaBaja">Baja</button>' : '') + '<button class="btn sm ghost" data-act="ir" data-v="cuenta" id="topSync" aria-label="' + esc(e.txt) + '"><span class="dot ' + e.cls + '"></span></button>';
 }
 function banners() {
   var h = '';
@@ -126,8 +127,21 @@ var A = {
   masFiltros: function (b) { var t = b.closest('.toolbar'); t.classList.toggle('abierta'); b.textContent = t.classList.contains('abierta') ? 'Menos opciones' : 'Más opciones'; },
   ir: function (b) { if (b.dataset.t && b.dataset.v === 'inventario') F('inventario').tab = b.dataset.t; ir(b.dataset.v); },
   toc: function (b) { var el = document.getElementById(b.dataset.k); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
-  copiarTabla: function () { var d = datosTabla(); if (!d) return toast('No hay tabla para copiar.', 'warn'); copyText(d.map(function (r) { return r.join('\t'); }).join('\n'), 'Tabla copiada. Péguela en Excel con Ctrl+V.'); },
-  csvTabla: function () { var d = datosTabla(); if (!d) return toast('No hay tabla para descargar.', 'warn'); descargar(S.view + '-' + TP.hoy() + '.csv', d.map(function (r) { return r.map(function (c) { return '"' + c.replace(/"/g, '""') + '"'; }).join(';'); }).join('\r\n'), 'text/csv;charset=utf-8'); },
+  copiarTabla: function () {
+    var d = infoDatosTabla(); if (!d || !d.rows.length) return toast('No hay tabla para copiar.', 'warn');
+    copyText(d.rows.map(function (r) { return r.join('\t'); }).join('\n'), d.seleccionados ? 'Se copiaron ' + d.seleccionados + ' filas seleccionadas. Péguelas en Excel con Ctrl+V.' : 'Tabla copiada. Péguela en Excel con Ctrl+V.');
+  },
+  xlsxTabla: function () {
+    var d = infoDatosTabla(); if (!d || !d.rows.length) return toast('No hay datos para exportar a Excel.', 'warn');
+    var sub = 'Generado el ' + new Date().toLocaleString('es-CO') + ' · ' + (d.seleccionados ? d.seleccionados + ' filas seleccionadas' : d.total + ' filas');
+    var bytes = TPXLSX.construir(d.rows, { hoja: tituloVista(), titulo: (nombrePlanta() || 'TrazaPlanta') + ' · ' + tituloVista(), subtitulo: sub });
+    descargarBin(S.view + '-' + TP.hoy() + '.xlsx', bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  },
+  csvTabla: function () {
+    var d = infoDatosTabla(); if (!d || !d.rows.length) return toast('No hay tabla para descargar.', 'warn');
+    descargar(S.view + '-' + TP.hoy() + '.csv', d.rows.map(function (r) { return r.map(function (c) { return '"' + c.replace(/"/g, '""') + '"'; }).join(';'); }).join('\r\n'), 'text/csv;charset=utf-8');
+  },
+  limpiarSel: function () { S.sel[selKey()] = {}; $$('#tbl input.sel-row, #tbl input.sel-all').forEach(function (c) { c.checked = false; }); actualizarSelUI(); },
   limpiarFiltros: function () { S.f[S.view] = null; F(); render(); },
 
   // registros genéricos
@@ -164,6 +178,7 @@ var A = {
   // producción, empaque y despacho
   nuevaOP: function () { nuevaOP(); },
   otroLote: function (b) { var tb = b.closest('tbody'), m = INS(tb.dataset.mat); insertarLinea(tb, lineaLoteMP(m, { id: siguienteLoteLibre(tb, lotesDisp(m.id)), cantidad: 0 }, false)); },
+  otroLoteIng: function (b) { var tb = b.closest('tbody'), rid = tb.dataset.rctIng; insertarLinea(tb, lineaLotePT(rid, { id: siguienteLoteLibre(tb, lotesPT(rid)), cantidad: 0 }, true)); },
   nuevoEMQ: function () { nuevoEMQ(); },
   otroLoteEmp: function (b) { var tb = b.closest('tbody'), m = INS(tb.dataset.mat); if (!m) return toast('Elija primero el empaque.', 'warn'); insertarLinea(tb, lineaLoteMP(m, { id: siguienteLoteLibre(tb, lotesDisp(m.id)), cantidad: 0 }, true)); },
   emqAgregar: function () { $('#em_tabla').insertAdjacentHTML('beforeend', grupoEmp({ libre: true, upe: 1 }, num($('#em_und').value))); },
@@ -179,6 +194,10 @@ var A = {
   invTab: function (b) { F('inventario').tab = b.dataset.t; render(); },
   invLotes: function (b) { var f = F('inventario'); f.tab = 'lotes'; f.ins = b.dataset.id; f.q = ''; f.tipo = ''; render(); },
   nuevaBaja: function (b) { nuevaBaja(b.dataset.tipo, b.dataset.id); },
+  bajaInsumo: function (b) { nuevaBaja('MP', null, { insId: b.dataset.id }); },
+  bajaReceta: function (b) { if ($('#modal').innerHTML) closeModal(); nuevaBaja('PT', null, { rctId: b.dataset.id }); },
+  bajaAlerta: function (b) { nuevaBaja(b.dataset.tipo, b.dataset.id, { motivo: b.dataset.mot, cantidad: b.dataset.cant }); },
+  bajaTotal: function () { var info = bajaDispActual(); if (!info) return toast('Seleccione primero un lote.', 'warn'); $('#bj_cant').value = info.disp; if ($('#bj_fisico')) $('#bj_fisico').value = 0; },
   rastrear: function (b) { closeModal(); F('trazabilidad').q = b.dataset.lot; ir('trazabilidad'); },
   copiarInforme: function () {
     var s = $$('#tbl .trace'); if (!s.length) return;
@@ -227,7 +246,13 @@ function insertarLinea(tb, html) { var f = $('tr.falta', tb); if (f) f.insertAdj
 // ---------- Cambios en listas (data-chg)
 var CHG = {
   ckCambio: function () { $$('#modal form').forEach(function (f) { var w = $('[data-ckwarn]', f); if (w) w.hidden = !$('input[type=radio][value=NC]:checked', f); }); },
-  filaUnidad: function (el) { var m = INS(el.value); $('.u', el.closest('.dr')).textContent = m ? m.unidad : ''; },
+  filaUnidad: function (el) {
+    var v = el.value || '', u = '';
+    if (v.indexOf('R:') === 0) u = unidadRct(RCT(v.slice(2)));
+    else { var m = INS(v.indexOf('I:') === 0 ? v.slice(2) : v); u = m ? m.unidad : ''; }
+    $('.u', el.closest('.dr')).textContent = u;
+  },
+  rctDestino: function (el) { var x = $('#r_emp_opc'); if (x) x.textContent = el.value === 'MP' ? '(opcional para mezclas internas)' : ''; },
   recIns: function (el) {
     var m = INS(el.value), sel = $('#rc_prv'), cur = sel.value;
     $('#rc_u').textContent = m ? m.unidad : '';
@@ -236,12 +261,14 @@ var CHG = {
     if (!sel.value) { var p = act(S.D.proveedores).filter(function (x) { return (x.insumos || []).indexOf(el.value) >= 0; })[0]; if (p) sel.value = p.id; }
   },
   opReceta: function () {
-    var r = RCT($('#op_rct').value), t = num($('#op_tandas').value) || 1, tabla = $('#fOP table.tf');
+    var r = RCT($('#op_rct').value), u = unidadRct(r), t = num($('#op_tandas').value) || 1, tabla = $('#fOP table.tf');
     $$('tbody', tabla).forEach(function (x) { x.remove(); });
     tabla.insertAdjacentHTML('beforeend', r.ingredientes.map(function (i) { return grupoIng(i, t); }).join('') || '<tbody><tr><td colspan="3" class="muted">La receta no tiene ingredientes.</td></tr></tbody>');
     $('#op_pasos').innerHTML = r.pasos.length ? '<div class="steps">' + r.pasos.map(function (p, i) { return '<div class="step"><div class="sn">' + (i + 1) + '</div><div><div class="st">' + esc(p.texto) + ' ' + (p.pcc ? pill('PCC', 'bad') : '') + '</div>' + (p.parametro ? '<div class="sub">Parámetro: ' + esc(p.parametro) + '</div>' : '') + '</div><input class="sv" placeholder="' + (p.pcc ? 'Valor medido (obligatorio)' : 'Valor u observación') + '" aria-label="Registro del paso ' + (i + 1) + '"><label><input type="checkbox" class="sc" checked> Cumple</label></div>'; }).join('') + '</div>' : '<p class="muted">Esta receta no tiene pasos registrados.</p>';
     $('#op_lote').dataset.manual = ''; $('#op_venc').dataset.manual = '';
-    CHG.opAuto(); $('#op_teo').textContent = fmtN(num(r.rendimiento) * t) + ' und';
+    CHG.opAuto(); $('#op_teo').textContent = fmtN(num(r.rendimiento) * t) + ' ' + u;
+    if ($('#op_u1')) $('#op_u1').textContent = u;
+    if ($('#op_u2')) $('#op_u2').textContent = u;
   },
   opAuto: function () { var r = RCT($('#op_rct').value), f = $('#op_fecha').value; if (!r || !f) return; if (!$('#op_lote').dataset.manual) $('#op_lote').value = r.codigo ? TP.genLotePT(S.D, r, f) : ''; if (!$('#op_venc').dataset.manual) $('#op_venc').value = num(r.vidaUtil) > 0 ? TP.sumarDias(f, r.vidaUtil) : ''; },
   manual: function (el) { el.dataset.manual = '1'; },
@@ -259,8 +286,9 @@ var CHG = {
   },
   desProd: function (el) { var tb = el.closest('tbody'); tb.dataset.rct = el.value; reemplazarLineas(tb, lineasPT(el.value, num($('.cant', tb).value))); },
   pedCli: function (el) { var c = CLI(el.value), h = c ? (c.habituales || []).filter(function (x) { return RCT(x.recetaId); }) : []; $('#pd_hab').innerHTML = h.length ? '<div class="habit"><span><b>' + esc(c.nombre) + '</b> suele pedir: ' + h.map(function (x) { return esc(nomRct(x.recetaId)) + ' × ' + fmtN(x.cantidad); }).join(' · ') + '</span><button type="button" class="btn sm pri" data-act="cargarHabPed">Cargar pedido habitual</button></div>' : ''; },
-  pedProd: function (el) { $('.u', el.closest('.dr')).textContent = el.value ? 'Disponible: ' + fmtN(stockPT(el.value)) + ' und' : ''; },
-  bajaTipo: function (el) { $('#bj_lote').innerHTML = bajaOpciones(el.value); },
+  pedProd: function (el) { var rc = RCT(el.value); $('.u', el.closest('.dr')).textContent = el.value ? 'Disponible: ' + fmtN(stockPT(el.value)) + ' ' + unidadRct(rc) : ''; },
+  bajaTipo: function (el) { var f = $('#fBaja'); $('#bj_lote').innerHTML = bajaOpciones(el.value, '', $('#bj_q').value, { insId: f && f.dataset.ins || '', rctId: f && f.dataset.rct || '' }); actualizarInfoBaja(); },
+  bajaLote: function () { if ($('#bj_fisico')) $('#bj_fisico').value = ''; actualizarInfoBaja(); },
   rolUsuario: function (el) { $('#us_plw').hidden = el.value === 'super'; },
   cambiarPlanta: function (el) { if (el.value) abrirPlanta(el.value); }
 };
@@ -275,8 +303,29 @@ var INP = {
   manual: function (el) { el.dataset.manual = '1'; },
   opTandas: function () {
     var t = num($('#op_tandas').value), r = RCT($('#op_rct').value);
-    $$('#fOP tbody.grp').forEach(function (tb) { var m = INS(tb.dataset.mat), teo = TP.n3(num(tb.dataset.base) * t); $('.teo', tb).textContent = fmtN(teo); reemplazarLineas(tb, lineasMP(m, teo, false)); });
-    $('#op_teo').textContent = r ? fmtN(num(r.rendimiento) * t) + ' und' : '';
+    $$('#fOP tbody.grp').forEach(function (tb) {
+      var teo = TP.n3(num(tb.dataset.base) * t);
+      $('.teo', tb).textContent = fmtN(teo);
+      if (tb.dataset.rctIng) reemplazarLineas(tb, lineasPT(tb.dataset.rctIng, teo, true));
+      else { var m = INS(tb.dataset.mat); reemplazarLineas(tb, lineasMP(m, teo, false)); }
+    });
+    $('#op_teo').textContent = r ? fmtN(num(r.rendimiento) * t) + ' ' + unidadRct(r) : '';
+  },
+  bajaBuscar: function (el) {
+    var f = $('#fBaja'), cur = $('#bj_lote').value, curId = cur.indexOf(':') > 0 ? cur.split(':')[1] : '', curTipo = cur.indexOf(':') > 0 ? cur.split(':')[0] : ($('#bj_tipo').value || '');
+    $('#bj_lote').innerHTML = bajaOpciones($('#bj_tipo').value, curId, el.value, { insId: f && f.dataset.ins || '', rctId: f && f.dataset.rct || '' });
+    if (cur && $('#bj_lote option[value="' + cur + '"]')) $('#bj_lote').value = cur;
+    else if (curTipo && $('#bj_lote').options.length === 1 && $('#bj_lote').value) actualizarInfoBaja();
+    actualizarInfoBaja();
+  },
+  bajaFisico: function (el) {
+    var info = bajaDispActual();
+    if (!info) return;
+    if (el.value === '') return;
+    var fis = Math.max(0, num(el.value)), diff = Math.max(0, TP.n3(info.disp - fis));
+    $('#bj_cant').value = diff;
+    var mot = $('#bj_mot');
+    if (mot && TP.MOTIVOS.indexOf('Estandarización de inventario') >= 0) mot.value = 'Estandarización de inventario';
   },
   emqTodos: function () { $$('#em_tabla tbody.grp').forEach(reconstruirEmp); },
   emqGrupo: function (el) { reconstruirEmp(el.closest('tbody')); },
@@ -308,6 +357,12 @@ document.addEventListener('input', function (e) {
 });
 document.addEventListener('change', function (e) {
   var t = e.target;
+  if (t.classList && t.classList.contains('sel-all')) {
+    var tbl = t.closest('table');
+    if (tbl) $$('tbody tr input.sel-row', tbl).forEach(function (c) { c.checked = t.checked; });
+    actualizarSelUI(); return;
+  }
+  if (t.classList && t.classList.contains('sel-row')) { actualizarSelUI(); return; }
   if (t.dataset.f !== undefined) setF(t);
   if (t.dataset.chg && CHG[t.dataset.chg]) { try { CHG[t.dataset.chg](t, e); } catch (x) { console.error(x); } }
 });

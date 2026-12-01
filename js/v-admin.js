@@ -70,8 +70,8 @@ function tablaActividad() {
   if (ADM.cargandoA) return '<div class="cargando">Consultando…</div>';
   if (!ADM.actividad) return '<div class="cargando">Pulse «Consultar».</div>';
   if (!ADM.actividad.length) return empty('No hay actividad en esas fechas.');
-  return tabla([{ h: 'Fecha' }, { h: 'Persona' }, { h: 'Horario' }, { h: 'Veces que abrió', c: 'num' }, { h: 'Registros', c: 'num' }, { h: 'Qué registró' }],
-    ADM.actividad.map(function (a) { return { c: [fmtD(a.fecha), '<b>' + esc(a.nombre) + '</b> <span class="sub mono">' + esc(a.usuario) + '</span><div class="sub">' + esc(a.planta || (a.plantaId === '*' ? 'Administración' : '')) + ' · ' + esc(TP.ROLES[a.rol] || a.rol) + '</div>', '<span class="nowrap">' + esc(a.primera) + ' – ' + esc(a.ultima) + '</span>', a.aperturas, a.registros ? '<b>' + a.registros + '</b>' : '<span class="muted">0</span>', esc(TP.detalleTxt(a.detalle)) || '<span class="muted">Solo consultó</span>'] }; }));
+  return '<p class="count">' + ADM.actividad.length + ' registros de actividad</p>' + tabla([{ h: 'Fecha' }, { h: 'Persona' }, { h: 'Horario' }, { h: 'Veces que abrió', c: 'num' }, { h: 'Registros', c: 'num' }, { h: 'Qué registró' }],
+    ADM.actividad.map(function (a) { return { id: a.clave || (a.fecha + '|' + a.usuario), c: [fmtD(a.fecha), '<b>' + esc(a.nombre) + '</b> <span class="sub mono">' + esc(a.usuario) + '</span><div class="sub">' + esc(a.planta || (a.plantaId === '*' ? 'Administración' : '')) + ' · ' + esc(TP.ROLES[a.rol] || a.rol) + '</div>', '<span class="nowrap">' + esc(a.primera) + ' – ' + esc(a.ultima) + '</span>', a.aperturas, a.registros ? '<b>' + a.registros + '</b>' : '<span class="muted">0</span>', esc(TP.detalleTxt(a.detalle)) || '<span class="muted">Solo consultó</span>'] }; }), { sel: true });
 }
 function consultarActividad() {
   var f = F('maestro'); ADM.cargandoA = true; var t = $('#adm #tbl'); if (t) t.innerHTML = tablaActividad();
@@ -114,14 +114,14 @@ V.usuarios = {
     var f = F(), q = f.q.trim().toLowerCase();
     var rows = ADM.usuarios.filter(function (u) { return (f.inac || u.activo) && (!f.pl || u.plantaId === f.pl) && (!q || (u.nombre + ' ' + u.usuario).toLowerCase().indexOf(q) >= 0); });
     if (!rows.length) return empty('No hay usuarios que coincidan.');
-    return tabla([{ h: 'Usuario' }, { h: 'Nombre' }, { h: 'Nivel' }, { h: 'Planta' }, { h: 'Estado' }, { h: 'Último ingreso' }, { c: 'act' }],
+    return '<p class="count">' + rows.length + ' usuarios</p>' + tabla([{ h: 'Usuario' }, { h: 'Nombre' }, { h: 'Nivel' }, { h: 'Planta' }, { h: 'Estado' }, { h: 'Último ingreso' }, { c: 'act' }],
       rows.map(function (u) {
         var es = u.usuario === yo().usuario;
-        return { cls: u.activo ? '' : 'anul', c: ['<span class="mono">' + esc(u.usuario) + '</span>', '<b>' + esc(u.nombre) + '</b><div class="sub">' + esc(u.correo || '') + '</div>', esc(TP.ROLES[u.rol] || u.rol), esc(u.planta || '—'),
+        return { id: u.usuario, cls: u.activo ? '' : 'anul', c: ['<span class="mono">' + esc(u.usuario) + '</span>', '<b>' + esc(u.nombre) + '</b><div class="sub">' + esc(u.correo || '') + '</div>', esc(TP.ROLES[u.rol] || u.rol), esc(u.planta || '—'),
           (u.activo ? pill('Activo', 'ok') : pill('Desactivado', 'bad')) + (u.cambiarClave && u.activo ? '<div class="pills">' + pill('Clave temporal', 'warn') + '</div>' : ''),
           u.ultimoIngreso ? fmtDH(u.ultimoIngreso) + '<div class="sub">' + hace(u.ultimoIngreso) + '</div>' : '<span class="muted">Nunca ha entrado</span>',
           '<button class="btn sm ghost" data-act="formUsuario" data-u="' + esc(u.usuario) + '">Editar</button><button class="btn sm ghost" data-act="restablecer" data-u="' + esc(u.usuario) + '">Restablecer clave</button>' + (es ? '' : '<button class="btn sm ghost' + (u.activo ? ' danger' : '') + '" data-act="activarUsuario" data-u="' + esc(u.usuario) + '">' + (u.activo ? 'Desactivar' : 'Activar') + '</button>')] };
-      }));
+      }), { sel: true });
   }
 };
 function cargarUsuarios() {

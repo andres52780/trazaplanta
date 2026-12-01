@@ -17,7 +17,7 @@ import hashlib, os, re, subprocess, sys, shutil, tempfile
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = RAIZ
-JS = ['config.js', 'core.js', 'demo-server.js', 'ui.js', 'api.js', 'v-maestros.js', 'v-operacion.js', 'v-control.js', 'v-admin.js', 'v-cuenta.js', 'app.js']
+JS = ['config.js', 'core.js', 'xlsx.js', 'demo-server.js', 'ui.js', 'api.js', 'v-maestros.js', 'v-operacion.js', 'v-control.js', 'v-admin.js', 'v-cuenta.js', 'app.js']
 
 def leer(p):
     with open(p, encoding='utf-8') as f:

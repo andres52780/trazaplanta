@@ -18,11 +18,54 @@ function head(eb, title, desc, actions) { return '<header class="vh"><div><div c
 function empty(msg, btn) { return '<div class="empty"><p>' + msg + '</p>' + (btn || '') + '</div>'; }
 function num(v) { return TP.num(v); }
 
+// ---------- Selección de filas para reportes
+function selKey() {
+  if (S.view === 'inventario') return 'inventario:' + (F('inventario').tab || 'resumen');
+  return S.view;
+}
+function selMap() { var k = selKey(); if (!S.sel[k]) S.sel[k] = {}; return S.sel[k]; }
+function selIdsVisibles() {
+  var t = $('#tbl table'); if (!t) return [];
+  return $$('tbody tr input.sel-row', t).map(function (c) { return c.value; });
+}
+function actualizarSelUI() {
+  var t = $('#tbl table'); if (!t) return;
+  var map = selMap(), vis = $$('tbody tr input.sel-row', t), chks = vis.filter(function (c) { return c.checked; });
+  vis.forEach(function (c) {
+    if (c.checked) map[c.value] = true; else delete map[c.value];
+    var tr = c.closest('tr'); if (tr) tr.classList.toggle('sel-on', c.checked);
+  });
+  var all = $('.sel-all', t);
+  if (all) {
+    all.checked = vis.length > 0 && chks.length === vis.length;
+    all.indeterminate = chks.length > 0 && chks.length < vis.length;
+  }
+  var totSel = Object.keys(map).filter(function (k) { return map[k]; }).length;
+  var bar = $('#selBar');
+  if (bar) {
+    bar.hidden = !totSel;
+    var nEl = $('.sel-n', bar);
+    if (nEl) nEl.textContent = chks.length + (totSel !== chks.length ? ' visibles (' + totSel + ' en total)' : '') + (chks.length === 1 ? ' fila seleccionada para Excel' : ' filas seleccionadas para Excel');
+  }
+}
+
 // Tabla de lista que se convierte en tarjetas en el celular.
-// cols: [{h:'Título', c:'num|act'}]; filas: [{c:[celdas html], cls:''}]
-function tabla(cols, filas) {
-  return '<div class="tw"><table class="t rsp"><thead><tr>' + cols.map(function (c) { return '<th class="' + (c.c || '') + '">' + (c.h || '<span class="sr">Acciones</span>') + '</th>'; }).join('') + '</tr></thead><tbody>' +
-    filas.map(function (f) { return '<tr class="' + (f.cls || '') + '">' + f.c.map(function (v, i) { var c = cols[i] || {}; return '<td class="' + (c.c || '') + '" data-l="' + esc(c.h || '') + '">' + (v == null ? '' : v) + '</td>'; }).join('') + '</tr>'; }).join('') +
+// cols: [{h:'Título', c:'num|act'}]; filas: [{id:'...', c:[celdas html], cls:''}]; opts: { sel: true }
+function tabla(cols, filas, opts) {
+  opts = opts || {};
+  var sel = !!opts.sel, map = sel ? selMap() : null;
+  var visIds = sel ? filas.map(function (f, idx) { return f.id != null ? String(f.id) : 'r' + idx; }) : [];
+  var chkCount = sel ? visIds.filter(function (id) { return !!map[id]; }).length : 0;
+  var allChk = sel && visIds.length > 0 && chkCount === visIds.length;
+  var bar = sel ? '<div id="selBar" class="selbar"' + (chkCount ? '' : ' hidden') + '><span class="sel-n">' + chkCount + (chkCount === 1 ? ' fila seleccionada para Excel' : ' filas seleccionadas para Excel') + '</span><span class="grow"></span><button type="button" class="btn sm" data-act="xlsxTabla">Descargar seleccionados (.xlsx)</button><button type="button" class="btn sm ghost" data-act="limpiarSel">Quitar selección</button></div>' : '';
+  var thSel = sel ? '<th class="sel-c"><input type="checkbox" class="sel-all"' + (allChk ? ' checked' : '') + ' title="Seleccionar o quitar todos los visibles" aria-label="Seleccionar todos"></th>' : '';
+  return bar + '<div class="tw"><table class="t rsp"><thead><tr>' + thSel + cols.map(function (c) { return '<th class="' + (c.c || '') + '">' + (c.h || '<span class="sr">Acciones</span>') + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    filas.map(function (f, idx) {
+      var rid = sel ? (f.id != null ? String(f.id) : 'r' + idx) : '';
+      var isChk = sel && !!map[rid];
+      var tdSel = sel ? '<td class="sel-c" data-l="Seleccionar"><input type="checkbox" class="sel-row" value="' + esc(rid) + '"' + (isChk ? ' checked' : '') + ' aria-label="Seleccionar fila"></td>' : '';
+      return '<tr class="' + (f.cls || '') + (isChk ? ' sel-on' : '') + '">' + tdSel + f.c.map(function (v, i) { var c = cols[i] || {}; return '<td class="' + (c.c || '') + '" data-l="' + esc(c.h || '') + '">' + (v == null ? '' : v) + '</td>'; }).join('') + '</tr>';
+    }).join('') +
     '</tbody></table></div>';
 }
 
@@ -43,10 +86,12 @@ function lotesDisp(id) { return TP.lotesDisp(S.D, id); }
 function despOP(id) { return TP.despOP(S.D, id); }
 function bajasOP(id) { return TP.bajasOP(S.D, id); }
 function empOP(id) { return TP.empOP(S.D, id); }
+function usoOP(id) { return TP.usoOP(S.D, id); }
 function dispOP(o) { return TP.dispOP(S.D, o); }
 function pendEmp(o) { return TP.pendEmp(S.D, o); }
 function lotesPT(rid) { return TP.lotesPT(S.D, rid); }
 function stockPT(rid) { return TP.stockPT(S.D, rid); }
+function unidadRct(r) { return TP.unidadReceta(r); }
 function alfa(a, b) { return String(a.nombre).localeCompare(String(b.nombre), 'es', { sensitivity: 'base' }); }
 function porFechaDesc(campo) { return function (a, b) { return String(b[campo] || '').localeCompare(String(a[campo] || '')) || String(b.creado || '').localeCompare(String(a.creado || '')); }; }
 function nomIns(id) { var m = INS(id); return m ? m.nombre : '(insumo eliminado)'; }
@@ -88,6 +133,20 @@ function insOptions(sel, filtro, ph) {
     return ms.length ? '<optgroup label="' + esc(t.k) + '">' + ms.map(function (m) { return opt(m.id, m.nombre + (m.codigo ? ' · ' + m.codigo : ''), sel); }).join('') + '</optgroup>' : '';
   }).join('');
 }
+function ingOptions(selVal, rctActualId) {
+  var selIns = selVal && selVal.indexOf('I:') === 0 ? selVal.slice(2) : '';
+  var selRct = selVal && selVal.indexOf('R:') === 0 ? selVal.slice(2) : '';
+  var mp = TP.TIPOS.map(function (t) {
+    var ms = S.D.insumos.filter(function (m) { return m.tipo === t.k && !TP.esEmpaque(m) && (!m.anulado || m.id === selIns); }).sort(alfa);
+    return ms.length ? '<optgroup label="' + esc(t.k) + '">' + ms.map(function (m) { return opt('I:' + m.id, m.nombre + (m.codigo ? ' · ' + m.codigo : '') + ' (' + m.unidad + ')', selVal); }).join('') + '</optgroup>' : '';
+  }).join('');
+  var rs = S.D.recetas.filter(function (r) { return r.id !== rctActualId && (TP.esRecetaMP(r) || r.id === selRct) && (!r.anulado || r.id === selRct); }).sort(alfa);
+  var rOpt = rs.length ? '<optgroup label="Recetas semielaboradas (materia prima)">' + rs.map(function (r) { return opt('R:' + r.id, r.nombre + (r.codigo ? ' · ' + r.codigo : '') + ' (' + unidadRct(r) + ')', selVal); }).join('') + '</optgroup>' : '';
+  return '<option value="">Seleccione ingrediente o semielaborado…</option>' + rOpt + mp;
+}
+function rctPtOptions(sel, ph) {
+  return '<option value="">' + esc(ph || 'Seleccione producto…') + '</option>' + S.D.recetas.filter(function (r) { return (!r.anulado && TP.esRecetaPT(r)) || r.id === sel; }).slice().sort(alfa).map(function (r) { return opt(r.id, r.nombre + (r.codigo ? ' · ' + r.codigo : ''), sel); }).join('');
+}
 function listaOptions(lista, sel, ph, etiqueta) {
   return '<option value="">' + esc(ph) + '</option>' + lista.filter(function (x) { return !x.anulado || x.id === sel; }).slice().sort(alfa).map(function (x) { return opt(x.id, etiqueta ? etiqueta(x) : x.nombre, sel); }).join('');
 }
@@ -100,11 +159,11 @@ function lotOptions(iid, sel) {
   }).join('');
 }
 function ptLotOptions(rid, sel) {
-  var lots = lotesPT(rid);
+  var rc = RCT(rid), u = unidadRct(rc), lots = lotesPT(rid);
   if (sel && !lots.some(function (o) { return o.id === sel; })) { var o0 = OPR(sel); if (o0) lots.unshift(o0); }
   if (!lots.length) return '<option value="">Sin producto disponible</option>';
   return '<option value="">Seleccione el lote…</option>' + lots.map(function (o, i) {
-    return '<option value="' + o.id + '"' + (sel === o.id ? ' selected' : '') + '>' + esc(o.lote || 'lote por asignar') + ' · disp. ' + fmtN(dispOP(o)) + ' und · vence ' + fmtD(o.fechaVenc) + (i === 0 ? ' (FEFO)' : '') + '</option>';
+    return '<option value="' + o.id + '"' + (sel === o.id ? ' selected' : '') + '>' + esc(o.lote || 'lote por asignar') + ' · disp. ' + fmtN(dispOP(o)) + ' ' + esc(u) + (o.fechaVenc ? ' · vence ' + fmtD(o.fechaVenc) : '') + (i === 0 ? ' (FEFO)' : '') + '</option>';
   }).join('');
 }
 
@@ -174,10 +233,31 @@ function descargar(nombre, texto, tipo) {
     toast('Descargando ' + nombre);
   } catch (e) { toast('No se pudo descargar. Use «Copiar para Excel».', 'warn'); }
 }
-function datosTabla() {
-  var t = $('#tbl table'); if (!t) return null;
-  return Array.prototype.map.call(t.rows, function (r) { return Array.prototype.filter.call(r.cells, function (c) { return !c.classList.contains('act'); }).map(function (c) { return c.innerText.replace(/\s+/g, ' ').trim(); }); });
+function descargarBin(nombre, bytes, tipo) {
+  try {
+    var b = new Blob([bytes], { type: tipo }), a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = nombre; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+    toast('Descargando ' + nombre, 'ok');
+  } catch (e) { toast('No se pudo descargar el archivo. Use «Copiar para Excel».', 'warn'); }
 }
+function infoDatosTabla() {
+  var t = $('#tbl table'); if (!t) return null;
+  var chks = $$('tbody tr input.sel-row:checked', t);
+  var soloSel = chks.length > 0;
+  var filas = Array.prototype.filter.call(t.rows, function (r, i) {
+    if (i === 0) return true;
+    if (!soloSel) return true;
+    var c = $('input.sel-row', r);
+    return !!(c && c.checked);
+  }).map(function (r) {
+    return Array.prototype.filter.call(r.cells, function (c) {
+      return !c.classList.contains('act') && !c.classList.contains('sel-c');
+    }).map(function (c) { return c.innerText.replace(/\s+/g, ' ').trim(); });
+  });
+  return { rows: filas, seleccionados: chks.length, total: Math.max(0, t.rows.length - 1) };
+}
+function datosTabla() { var d = infoDatosTabla(); return d ? d.rows : null; }
 
 // ---------- Fecha y hora
 function horaCorta(ms) { var d = new Date(ms); return TP.z2(d.getHours()) + ':' + TP.z2(d.getMinutes()); }

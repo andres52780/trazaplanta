@@ -5,11 +5,12 @@
    los usuarios ven el aviso «Hay una versión nueva».
    Los datos NO pasan por aquí: van directo al servidor de Google.
    ===================================================================== */
-const VERSION = 'tp-2.1.0-00d719ff2a';
+const VERSION = 'tp-3.2.0-3b6933e053';
 const FUENTES = 'tp-fuentes';
 const BASE = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/config.js',
-  'js/core.js', 'js/xlsx.js', 'js/demo-server.js', 'js/ui.js', 'js/api.js', 'js/v-maestros.js', 'js/v-operacion.js', 'js/v-control.js', 'js/v-admin.js', 'js/v-cuenta.js', 'js/app.js',
+  'js/core.js', 'js/core-sanitario.js', 'js/core-calidad.js', 'js/core-costos.js', 'js/xlsx.js', 'js/demo-server.js', 'js/ui.js', 'js/api.js',
+  'js/v-maestros.js', 'js/v-operacion.js', 'js/v-control.js', 'js/v-importar.js', 'js/v-sanitario.js', 'js/v-calidad.js', 'js/v-costos.js', 'js/v-admin.js', 'js/v-cuenta.js', 'js/app.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'
 ];
 

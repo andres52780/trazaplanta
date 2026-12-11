@@ -14,7 +14,31 @@
 var TP = (function () {
   'use strict';
 
-  var VERSION = '2.1.0';
+  var VERSION = '3.2.0';
+
+  // Puntos de extensión: los usan js/core-sanitario.js, js/core-costos.js y js/core-calidad.js.
+  var EXT = { prep: {}, ops: {}, deps: {}, prefijo: {}, alertas: [], privados: {}, opMod: {}, alCrear: {} };
+
+  // Orden topológico para importación masiva desde Excel
+  var IMPORT_COLLS = ['insumos', 'proveedores', 'clientes', 'recetas', 'recepciones', 'producciones', 'despachos', 'pedidos'];
+  function normTexto(s) {
+    return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  }
+  function normFecha(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    var m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(s);
+    if (m) return m[3] + '-' + z2(Number(m[2])) + '-' + z2(Number(m[1]));
+    var m2 = /^(\d{4})[\/.](\d{1,2})[\/.](\d{1,2})$/.exec(s);
+    if (m2) return m2[1] + '-' + z2(Number(m2[2])) + '-' + z2(Number(m2[3]));
+    return s.slice(0, 10);
+  }
+  function esSi(v) {
+    if (v === true || v === 1) return true;
+    var s = normTexto(v);
+    return s === 'si' || s === 's' || s === 'true' || s === '1' || s === 'x' || s === 'yes';
+  }
 
   // ------------------------------------------------------------------
   // Catálogos fijos
@@ -34,14 +58,52 @@ var TP = (function () {
     { k: 'Materia prima', p: 'MP' }, { k: 'Aditivo o ingrediente menor', p: 'AD' },
     { k: 'Empaque primario', p: 'EP' }, { k: 'Empaque secundario', p: 'ES' }, { k: 'Otro insumo', p: 'OI' }
   ];
-  var UNIDADES = ['kg', 'g', 'L', 'mL', 'und', 'm', 'rollo', 'caja', 'bulto'];
+  var UNIDADES = ['und', 'paquete', 'docena', 'caja', 'rollo', 'kg', 'g', 'mg', 'lb', 'bulto', 'L', 'mL', 'gal', 'm', 'cm'];
+  var FAMILIAS_U = {
+    masa: { kg: 1000, g: 1, mg: 0.001, lb: 500, bulto: 50000 },
+    vol: { L: 1000, mL: 1, gal: 3785.41 },
+    cnt: { und: 1, paquete: 1, docena: 12, caja: 1, rollo: 1 },
+    lon: { m: 100, cm: 1 }
+  };
+  function familiaU(u) {
+    for (var k in FAMILIAS_U) if (Object.prototype.hasOwnProperty.call(FAMILIAS_U[k], u)) return k;
+    return '';
+  }
+  function factorU(u) { var f = familiaU(u); return f ? FAMILIAS_U[f][u] : 0; }
+  function sonCompatiblesU(u1, u2) {
+    if (!u1 || !u2 || u1 === u2) return true;
+    var f1 = familiaU(u1), f2 = familiaU(u2);
+    return !!f1 && !!f2 && (f1 === f2 || ((f1 === 'masa' || f1 === 'vol') && (f2 === 'masa' || f2 === 'vol')));
+  }
+  function convertirU(cant, desdeU, haciaU) {
+    var q = num(cant);
+    if (!desdeU || !haciaU || desdeU === haciaU) return Math.round(q * 1000000) / 1000000;
+    var f1 = familiaU(desdeU), f2 = familiaU(haciaU);
+    if (!f1 || !f2) return Math.round(q * 1000000) / 1000000;
+    if (f1 === f2 || ((f1 === 'masa' || f1 === 'vol') && (f2 === 'masa' || f2 === 'vol'))) {
+      return Math.round((q * factorU(desdeU) / factorU(haciaU)) * 1000000) / 1000000;
+    }
+    return Math.round(q * 1000000) / 1000000;
+  }
+  function opcionesUnidad(uActual, uBase) {
+    var vistas = [], ord = [];
+    if (uBase && UNIDADES.indexOf(uBase) >= 0) { ord.push(uBase); vistas.push(uBase); }
+    UNIDADES.forEach(function (u) { if (vistas.indexOf(u) < 0 && sonCompatiblesU(u, uBase)) { ord.push(u); vistas.push(u); } });
+    UNIDADES.forEach(function (u) { if (vistas.indexOf(u) < 0) { ord.push(u); vistas.push(u); } });
+    var sel = uActual || uBase || UNIDADES[0];
+    if (UNIDADES.indexOf(sel) < 0) ord.unshift(sel);
+    return ord.map(function (u) { return '<option value="' + u + '"' + (u === sel ? ' selected' : '') + '>' + u + '</option>'; }).join('');
+  }
   var ALMAC = ['Ambiente, lugar seco y fresco', 'Refrigeración (0 a 4 °C)', 'Congelación (−18 °C o menos)', 'Bodega de empaques', 'Bodega de químicos (separada)'];
-  var MOTIVOS = ['Vencimiento', 'Daño o rotura', 'Derrame', 'Contaminación o no conformidad', 'Merma de almacenamiento', 'Devolución a proveedor', 'Ajuste por conteo físico', 'Estandarización de inventario', 'Muestra de laboratorio', 'Otro'];
+  var MOTIVOS = ['Vencimiento', 'Daño o rotura', 'Derrame', 'Contaminación o no conformidad', 'Merma de almacenamiento', 'Pérdida por descuido / operación (empresa)', 'Pérdida en proceso (empresa)', 'Devolución a proveedor', 'Ajuste por conteo físico', 'Estandarización de inventario', 'Muestra de laboratorio', 'Otro'];
   var DESTINOS_RCT = ['PT', 'MP', 'AMBOS'];
   var DESTINOS_LBL = { PT: 'Producto terminado', MP: 'Materia prima (semielaborado)', AMBOS: 'Producto terminado y materia prima' };
   var ESTADOS_PROV = ['Aprobado', 'En evaluación', 'Suspendido'];
   var ESTADOS_REC = ['Aprobado', 'Condicionado', 'Rechazado'];
   var ESTADOS_PED = ['Pendiente', 'Despachado', 'Cancelado'];
+  var ESTADOS_LIB = ['Liberado', 'Retenido', 'Rechazado'];
+  var CATS_CALIDAD = ['General', 'Cárnicos y derivados', 'Lácteos y derivados', 'Fruver (frutas y hortalizas)', 'Granos, harinas y secos', 'Salsas, aceites y líquidos', 'Aditivos y condimentos', 'Empaque primario', 'Empaque secundario', 'Químicos de limpieza'];
+  var TIPOS_CONTROL = ['Visual / sensorial', 'Temperatura (°C)', 'pH', '°Brix', 'Peso / dosificación', 'Tiempo (min)', 'Humedad (%)', 'Sellado / vacío', 'Otro parámetro'];
   var ROLES = { super: 'Administrador general', jefe: 'Jefe de calidad', usuario: 'Usuario de planta' };
 
   var CK_ALIM = ['Temperatura de recepción conforme (si aplica)', 'Características organolépticas conformes (color, olor, textura)', 'Empaque del proveedor íntegro y limpio', 'Rotulado completo: nombre, lote, vencimiento y registro sanitario', 'Fecha de vencimiento vigente al recibir', 'Ausencia de plagas, humedad o materia extraña', 'Vehículo de transporte limpio y en condiciones higiénicas', 'Certificado de calidad o ficha técnica entregados'];
@@ -49,6 +111,56 @@ var TP = (function () {
   var CK_OTRO = ['Embalaje íntegro y limpio', 'Rotulado y lote identificados', 'Ficha técnica u hoja de seguridad entregada', 'Fecha de vencimiento vigente (si aplica)'];
   var CK_EMQ = ['Sellado hermético y uniforme', 'Rotulado con lote y fecha de vencimiento legibles', 'Empaque limpio, íntegro y sin deformaciones', 'Contenido neto o peso verificado', 'Producto sin materia extraña (inspección visual)'];
   var CK_DES = ['Vehículo limpio y sin olores', 'Vehículo exclusivo para alimentos (sin químicos ni animales)', 'Producto estibado y protegido', 'Temperatura de transporte conforme', 'Empaques íntegros y rotulados'];
+  var CHECKS_CAT = {
+    'Cárnicos y derivados': ['Cadena de frío continua (refrigerado 0–4 °C / congelado ≤ −18 °C)', 'Color rojo característico y olor fresco (sin rancidez ni amoniaco)', 'Textura firme sin exudado ni limosidad superficial', 'Certificado sanitario / guía de sacrificio o planta autorizada'],
+    'Lácteos y derivados': ['Temperatura refrigerada conforme (0 a 4 °C)', 'Sin suero excesivo, abombamiento del empaque ni acidez anómala', 'Pasteurización / registro sanitario INVIMA declarado'],
+    'Fruver (frutas y hortalizas)': ['Madurez, firmeza y color uniformes', 'Sin pudrición, moho, magulladuras severas ni tierra excesiva', 'Sin presencia de insectos, larvas o plagas'],
+    'Granos, harinas y secos': ['Sacos/bolsas secos, sin humedad ni apelmazamiento', 'Libre de gorgojos, insectos, telarañas o excretas', 'Sin olor a moho o rancidez'],
+    'Salsas, aceites y líquidos': ['Envase y tapa con sello de seguridad intacto, sin fugas ni abombamiento', 'Sin separación anormal de fases, turbidez ni fermentación', 'Ficha técnica / lote y parámetros físico-químicos (pH/Brix) conformes'],
+    'Aditivos y condimentos': ['Envase hermético, protegido de humedad y luz', 'Dosificación/concentración y ficha de seguridad disponibles', 'Sin grumos ni decoloración'],
+    'Empaque primario': ['Certificado de migración / apto para contacto directo con alimentos', 'Resistencia al sellado y barrera conforme a muestra aprobada'],
+    'Empaque secundario': ['Resistencia mecánica (cajas sin aplastamiento ni humedad)', 'Etiqueta de identificación y código de barras legibles'],
+    'Químicos de limpieza': ['Hoja de seguridad (MSDS) y ficha técnica vigentes', 'Envase original rotulado con concentración y fecha de vencimiento', 'Concentración de ingrediente activo verificada']
+  };
+
+  // Apartados del menú y permisos por usuario (e = Registrar · v = Solo consultar · n = Sin acceso)
+  var NIVELES = { e: 'Registrar', v: 'Solo consultar', n: 'Sin acceso' };
+  var MODULOS = [
+    { k: 'insumos', t: 'Materias primas e insumos', g: 'Maestros' },
+    { k: 'proveedores', t: 'Proveedores', g: 'Maestros' },
+    { k: 'clientes', t: 'Clientes', g: 'Maestros' },
+    { k: 'recetas', t: 'Recetas y productos', g: 'Maestros' },
+    { k: 'recepcion', t: 'Recepción de insumos', g: 'Operación' },
+    { k: 'produccion', t: 'Producción', g: 'Operación' },
+    { k: 'empaque', t: 'Empaque', g: 'Operación' },
+    { k: 'despacho', t: 'Despacho', g: 'Operación' },
+    { k: 'pedidos', t: 'Pedidos', g: 'Operación' },
+    { k: 'inventario', t: 'Inventario y bajas', g: 'Control' },
+    { k: 'trazabilidad', t: 'Trazabilidad', g: 'Control', soloVer: true }
+  ];
+  var MOD_COLL = { insumos: 'insumos', proveedores: 'proveedores', clientes: 'clientes', recetas: 'recetas', recepciones: 'recepcion', producciones: 'produccion', empaques: 'empaque', despachos: 'despacho', pedidos: 'pedidos', bajas: 'inventario' };
+  var OCULTABLES = [];
+  function moduloDe(k) { for (var i = 0; i < MODULOS.length; i++) if (MODULOS[i].k === k) return MODULOS[i]; return null; }
+  function nivelPorDefecto(m, rol) { var d = m.def && m.def[rol]; return NIVELES[d] ? d : 'e'; }
+  function permisosDe(u) {
+    var o = {}, p = (u && u.permisos && typeof u.permisos === 'object') ? u.permisos : {};
+    MODULOS.forEach(function (m) {
+      var v = u && u.rol === 'super' ? 'e' : (NIVELES[p[m.k]] ? p[m.k] : nivelPorDefecto(m, u && u.rol));
+      if (m.soloVer && v === 'e') v = 'v';
+      o[m.k] = v;
+    });
+    return o;
+  }
+  function nivel(u, mod) { if (!u) return 'n'; if (!mod || !moduloDe(mod)) return 'e'; return permisosDe(u)[mod]; }
+  function limpiarPermisos(src) {
+    var o = {}; src = src && typeof src === 'object' ? src : {};
+    MODULOS.forEach(function (m) { var v = src[m.k]; if (NIVELES[v]) o[m.k] = m.soloVer && v === 'e' ? 'v' : v; });
+    return o;
+  }
+  function filtrarPrivados(u, coll, r) {
+    if (!r || !EXT.privados[coll] || nivel(u, 'costos') !== 'n') return r;
+    var c = copia(r); EXT.privados[coll].quitar(c); return c;
+  }
 
   var PREF = { proveedores: ['PRV', 3], clientes: ['CLI', 3], recetas: ['PT', 3], recepciones: ['REC', 4], producciones: ['OP', 4], empaques: ['EMQ', 4], despachos: ['DES', 4], pedidos: ['PED', 4], bajas: ['BJ', 4] };
 
@@ -75,11 +187,18 @@ var TP = (function () {
   function uid() { var s = Date.now().toString(36); while (s.length < 22) s += Math.random().toString(36).slice(2, 8); return s.slice(0, 22); }
   function tipoPorNombre(k) { for (var i = 0; i < TIPOS.length; i++) if (TIPOS[i].k === k) return TIPOS[i]; return null; }
   function esEmpaque(ins) { return !!ins && String(ins.tipo || '').indexOf('Empaque') === 0; }
-  function checksPara(ins) { if (!ins) return []; if (esEmpaque(ins)) return CK_EMP; if (ins.tipo === 'Otro insumo') return CK_OTRO; return CK_ALIM; }
+  function checksPara(ins) {
+    if (!ins) return [];
+    var base = esEmpaque(ins) ? CK_EMP : (ins.tipo === 'Otro insumo' ? CK_OTRO : CK_ALIM);
+    var cat = ins.categoriaCalidad && ins.categoriaCalidad !== 'General' ? CHECKS_CAT[ins.categoriaCalidad] : null;
+    var extras = String(ins.criteriosExtra || '').split(/\r?\n/).map(function (x) { return txt(x, 200); }).filter(Boolean);
+    return (!cat && !extras.length) ? base : uniq(base.concat(cat || []).concat(extras));
+  }
   function destinoReceta(r) { var d = r && r.destino; return DESTINOS_RCT.indexOf(d) >= 0 ? d : 'PT'; }
   function unidadReceta(r) { return (r && r.unidad) || 'und'; }
   function esRecetaPT(r) { var d = destinoReceta(r); return d === 'PT' || d === 'AMBOS'; }
   function esRecetaMP(r) { var d = destinoReceta(r); return d === 'MP' || d === 'AMBOS'; }
+  function loteLiberado(o) { return !o || (o.liberado !== 'Retenido' && o.liberado !== 'Rechazado'); }
   function plural(coll, n) { var p = NOMBRES[coll] || [coll, coll]; return n === 1 ? p[0] : p[1]; }
   function detalleTxt(det) {
     if (!det) return '';
@@ -154,7 +273,7 @@ var TP = (function () {
   function crearUsuarioObj(d, clave, salt) {
     return {
       usuario: d.usuario, nombre: d.nombre, rol: d.rol, plantaId: d.rol === 'super' ? '*' : d.plantaId, correo: d.correo || '',
-      activo: true, cambiarClave: d.cambiarClave !== false, creado: marcaLocal(), ultimoIngreso: '', salt: salt, hash: hashClave(salt, clave)
+      permisos: d.rol === 'super' ? {} : limpiarPermisos(d.permisos), activo: true, cambiarClave: d.cambiarClave !== false, creado: marcaLocal(), ultimoIngreso: '', salt: salt, hash: hashClave(salt, clave)
     };
   }
 
@@ -206,7 +325,7 @@ var TP = (function () {
     if (rc && destinoReceta(rc) === 'MP' && !(rc.empaques && rc.empaques.length)) return 0;
     return Math.max(0, n3(num(o.cantidadProducida) - empOP(D, o.id) - usoOP(D, o.id)));
   }
-  function lotesPT(D, rid) { return act(D.producciones).filter(function (o) { return o.recetaId === rid && dispOP(D, o) > 0; }).sort(function (a, b) { return String(a.fechaVenc || '9999').localeCompare(String(b.fechaVenc || '9999')) || String(a.fecha).localeCompare(String(b.fecha)); }); }
+  function lotesPT(D, rid) { return act(D.producciones).filter(function (o) { return o.recetaId === rid && loteLiberado(o) && dispOP(D, o) > 0; }).sort(function (a, b) { return String(a.fechaVenc || '9999').localeCompare(String(b.fechaVenc || '9999')) || String(a.fecha).localeCompare(String(b.fecha)); }); }
   function stockPT(D, rid) { return n3(act(D.producciones).filter(function (o) { return o.recetaId === rid; }).reduce(function (s, o) { return s + dispOP(D, o); }, 0)); }
   // Reparte una cantidad entre lotes en orden FEFO. Devuelve {lineas:[{id,cantidad}], faltante}
   function asignarFEFO(lotes, dispFn, cantidad) {
@@ -227,7 +346,7 @@ var TP = (function () {
     return m;
   }
   function siguienteCodigo(list, prefix, pad) { var s = String(maxNum(list, prefix) + 1); while (s.length < pad) s = '0' + s; return prefix + '-' + s; }
-  function prefijo(coll, rec) { if (coll === 'insumos') { var t = tipoPorNombre(rec.tipo); return [t ? t.p : 'OI', 3]; } return PREF[coll]; }
+  function prefijo(coll, rec) { if (EXT.prefijo[coll]) return EXT.prefijo[coll](rec); if (coll === 'insumos') { var t = tipoPorNombre(rec.tipo); return [t ? t.p : 'OI', 3]; } return PREF[coll]; }
   function genLoteMP(D, ins, fecha, excepto) {
     var base = (ins && ins.codigo ? ins.codigo : 'INS') + '-' + yymmdd(fecha), n = 1;
     var usados = {}; (D.recepciones || []).forEach(function (r) { if (r.id !== excepto) usados[String(r.loteInterno).toLowerCase()] = 1; });
@@ -247,16 +366,16 @@ var TP = (function () {
   // ------------------------------------------------------------------
   var CHK = [{ t: 't200', v: 't3' }];
   var ESQ = {
-    insumos: { nombre: 't120', tipo: 't60', unidad: 't20', stockMin: 'n', almacenamiento: 't80', alergenos: 't200', especificacion: 't1000' },
+    insumos: { nombre: 't120', tipo: 't60', unidad: 't20', stockMin: 'n', almacenamiento: 't80', alergenos: 't200', categoriaCalidad: 't60', tempMin: 't20', tempMax: 't20', criteriosExtra: 't500', especificacion: 't1000' },
     proveedores: { nombre: 't120', nit: 't40', contacto: 't80', telefono: 't60', correo: 't120', ciudad: 't80', estado: 't30', insumos: ['t60'], obs: 't1000' },
     clientes: { nombre: 't120', nit: 't40', contacto: 't80', telefono: 't60', correo: 't120', direccion: 't200', habituales: [{ recetaId: 't60', cantidad: 'n' }], obs: 't1000' },
-    recetas: { nombre: 't120', presentacion: 't120', destino: 't10', unidad: 't20', rendimiento: 'n', vidaUtil: 'n', almacenamiento: 't80', ingredientes: [{ insumoId: 't60', recetaId: 't60', cantidad: 'n' }], pasos: [{ texto: 't300', parametro: 't200', pcc: 'b' }], empaques: [{ insumoId: 't60', upe: 'n' }], obs: 't1000' },
-    recepciones: { fecha: 't10', insumoId: 't60', proveedorId: 't60', loteProveedor: 't60', loteInterno: 't60', cantidad: 'n', factura: 't60', fechaFab: 't10', fechaVenc: 't10', temperatura: 't20', checks: CHK, estado: 't20', recibio: 't80', obs: 't1000' },
-    producciones: { fecha: 't10', recetaId: 't60', tandas: 'n', lote: 't60', fechaVenc: 't10', responsable: 't80', consumos: [{ insumoId: 't60', recetaId: 't60', recepcionId: 't60', opOrigenId: 't60', cantidad: 'n' }], pasos: [{ texto: 't300', parametro: 't200', pcc: 'b', valor: 't200', cumple: 'b' }], cantidadProducida: 'n', merma: 'n', obs: 't1000' },
-    empaques: { fecha: 't10', opId: 't60', unidades: 'n', lineas: [{ insumoId: 't60', upe: 'n', requeridos: 'n', recepcionId: 't60', cantidad: 'n', danados: 'n' }], checks: CHK, peso: 't120', responsable: 't80', obs: 't1000' },
+    recetas: { nombre: 't120', presentacion: 't120', destino: 't10', unidad: 't20', rendimiento: 'n', vidaUtil: 'n', almacenamiento: 't80', ingredientes: [{ insumoId: 't60', recetaId: 't60', cantidad: 'n', unidad: 't20', cantidadReg: 'n' }], pasos: [{ texto: 't300', parametro: 't200', requisito: 't300', tipoControl: 't40', valMin: 't20', valMax: 't20', pcc: 'b' }], empaques: [{ insumoId: 't60', upe: 'n', unidad: 't20' }], obs: 't1000' },
+    recepciones: { fecha: 't10', insumoId: 't60', proveedorId: 't60', loteProveedor: 't60', loteInterno: 't60', cantidad: 'n', unidadReg: 't20', cantidadReg: 'n', esSaldoInicial: 'b', factura: 't60', fechaFab: 't10', fechaVenc: 't10', temperatura: 't20', checks: CHK, estado: 't20', recibio: 't80', obs: 't1000' },
+    producciones: { fecha: 't10', recetaId: 't60', tandas: 'n', lote: 't60', fechaVenc: 't10', responsable: 't80', esSaldoInicial: 'b', costoInicialUnit: 'n', liberado: 't20', obsCalidad: 't500', checksCalidad: CHK, consumos: [{ insumoId: 't60', recetaId: 't60', recepcionId: 't60', opOrigenId: 't60', cantidad: 'n', unidadReg: 't20', cantidadReg: 'n' }], pasos: [{ texto: 't300', parametro: 't200', requisito: 't300', tipoControl: 't40', valMin: 't20', valMax: 't20', pcc: 'b', valor: 't200', cumple: 'b' }], cantidadProducida: 'n', merma: 'n', obs: 't1000' },
+    empaques: { fecha: 't10', opId: 't60', unidades: 'n', lineas: [{ insumoId: 't60', upe: 'n', requeridos: 'n', recepcionId: 't60', cantidad: 'n', danados: 'n', unidadReg: 't20', cantidadReg: 'n', danadosReg: 'n' }], checks: CHK, peso: 't120', responsable: 't80', obs: 't1000' },
     despachos: { fecha: 't10', clienteId: 't60', pedidoId: 't60', remision: 't60', items: [{ opId: 't60', cantidad: 'n' }], placa: 't20', conductor: 't80', temperatura: 't20', responsable: 't80', checks: CHK, obs: 't1000' },
     pedidos: { clienteId: 't60', fechaPedido: 't10', fechaEntrega: 't10', items: [{ recetaId: 't60', cantidad: 'n' }], nota: 't500', recibio: 't80' },
-    bajas: { fecha: 't10', tipo: 't2', refId: 't60', cantidad: 'n', motivo: 't60', responsable: 't80', obs: 't1000' }
+    bajas: { fecha: 't10', tipo: 't2', refId: 't60', cantidad: 'n', unidadReg: 't20', cantidadReg: 'n', motivo: 't60', responsable: 't80', obs: 't1000' }
   };
   function valorCon(t, v) { if (t === 'n') return n3(num(v)); if (t === 'b') return v === true || v === 'true' || v === 1; return txt(v, parseInt(t.slice(1), 10) || 300); }
   function limpiarCon(esq, src) {
@@ -277,7 +396,12 @@ var TP = (function () {
   // Campos calculados y depuración de listas (igual en app y servidor)
   function preparar(D, coll, r, prev) {
     if (r.checks) r.checks = r.checks.filter(function (c) { return c.t; }).map(function (c) { return { t: c.t, v: ['C', 'NC', 'NA'].indexOf(c.v) >= 0 ? c.v : 'NA' }; });
+    if (r.checksCalidad) r.checksCalidad = r.checksCalidad.filter(function (c) { return c.t; }).map(function (c) { return { t: c.t, v: ['C', 'NC', 'NA'].indexOf(c.v) >= 0 ? c.v : 'NA' }; });
     switch (coll) {
+      case 'insumos':
+        if (esEmpaque(r) && !r.unidad) r.unidad = 'und';
+        if (CATS_CALIDAD.indexOf(r.categoriaCalidad) < 0) r.categoriaCalidad = 'General';
+        break;
       case 'proveedores':
         if (ESTADOS_PROV.indexOf(r.estado) < 0) r.estado = 'Aprobado';
         r.insumos = uniq(r.insumos.filter(function (id) { return porId(D.insumos, id); }));
@@ -286,20 +410,62 @@ var TP = (function () {
       case 'recetas':
         if (DESTINOS_RCT.indexOf(r.destino) < 0) r.destino = 'PT';
         if (!r.unidad || UNIDADES.indexOf(r.unidad) < 0) r.unidad = 'und';
-        r.ingredientes = r.ingredientes.filter(function (i) { return (i.insumoId || i.recetaId) && i.cantidad > 0; })
-          .map(function (i) { return i.recetaId ? { insumoId: '', recetaId: i.recetaId, cantidad: i.cantidad } : { insumoId: i.insumoId, recetaId: '', cantidad: i.cantidad }; });
+        r.ingredientes = r.ingredientes.map(function (i) {
+          if (i.recetaId) {
+            var sub = porId(D.recetas, i.recetaId);
+            if (sub && i.unidad && num(i.cantidadReg) > 0) i.cantidad = convertirU(i.cantidadReg, i.unidad, unidadReceta(sub));
+            else if (sub && !i.unidad) i.unidad = unidadReceta(sub);
+            return { insumoId: '', recetaId: i.recetaId, cantidad: i.cantidad, unidad: i.unidad || '', cantidadReg: num(i.cantidadReg) };
+          }
+          var ins = porId(D.insumos, i.insumoId);
+          if (ins && i.unidad && num(i.cantidadReg) > 0) i.cantidad = convertirU(i.cantidadReg, i.unidad, ins.unidad);
+          else if (ins && !i.unidad) i.unidad = ins.unidad;
+          return { insumoId: i.insumoId, recetaId: '', cantidad: i.cantidad, unidad: i.unidad || '', cantidadReg: num(i.cantidadReg) };
+        }).filter(function (i) { return (i.insumoId || i.recetaId) && i.cantidad > 0; });
         r.pasos = r.pasos.filter(function (p) { return p.texto; });
-        r.empaques = r.empaques.filter(function (e) { return e.insumoId; });
+        r.empaques = r.empaques.map(function (e) {
+          var insE = porId(D.insumos, e.insumoId);
+          if (insE && !e.unidad) e.unidad = insE.unidad || 'und';
+          return e;
+        }).filter(function (e) { return e.insumoId; });
         break;
-      case 'recepciones': if (!r.estado) r.estado = 'Aprobado'; break;
+      case 'recepciones':
+        if (!r.estado) r.estado = 'Aprobado';
+        if (r.unidadReg && num(r.cantidadReg) > 0) {
+          var insRec = porId(D.insumos, r.insumoId);
+          if (insRec) r.cantidad = convertirU(r.cantidadReg, r.unidadReg, insRec.unidad);
+        }
+        break;
       case 'producciones':
-        r.consumos = r.consumos.filter(function (c) { return c.cantidad > 0; })
-          .map(function (c) { return c.recetaId ? { insumoId: '', recetaId: c.recetaId, recepcionId: '', opOrigenId: c.opOrigenId || '', cantidad: c.cantidad } : { insumoId: c.insumoId || '', recetaId: '', recepcionId: c.recepcionId || '', opOrigenId: '', cantidad: c.cantidad }; });
+        if (ESTADOS_LIB.indexOf(r.liberado) < 0) r.liberado = 'Liberado';
+        r.consumos = r.consumos.map(function (c) {
+          if (c.recetaId) {
+            var subC = porId(D.recetas, c.recetaId);
+            if (subC && c.unidadReg && num(c.cantidadReg) > 0) c.cantidad = convertirU(c.cantidadReg, c.unidadReg, unidadReceta(subC));
+            return { insumoId: '', recetaId: c.recetaId, recepcionId: '', opOrigenId: c.opOrigenId || '', cantidad: c.cantidad, unidadReg: c.unidadReg || '', cantidadReg: num(c.cantidadReg) };
+          }
+          var insC = porId(D.insumos, c.insumoId);
+          if (insC && c.unidadReg && num(c.cantidadReg) > 0) c.cantidad = convertirU(c.cantidadReg, c.unidadReg, insC.unidad);
+          return { insumoId: c.insumoId || '', recetaId: '', recepcionId: c.recepcionId || '', opOrigenId: '', cantidad: c.cantidad, unidadReg: c.unidadReg || '', cantidadReg: num(c.cantidadReg) };
+        }).filter(function (c) { return c.cantidad > 0; });
         if (!r.fechaVenc) { var rc = porId(D.recetas, r.recetaId); if (rc && num(rc.vidaUtil) > 0 && esFecha(r.fecha)) r.fechaVenc = sumarDias(r.fecha, rc.vidaUtil); }
         break;
       case 'empaques':
-        r.lineas = r.lineas.filter(function (l) { return l.insumoId && (l.cantidad + l.danados) > 0; });
+        r.lineas = r.lineas.map(function (l) {
+          var insM = porId(D.insumos, l.insumoId);
+          if (insM && l.unidadReg) {
+            if (num(l.cantidadReg) > 0) l.cantidad = convertirU(l.cantidadReg, l.unidadReg, insM.unidad);
+            if (num(l.danadosReg) > 0) l.danados = convertirU(l.danadosReg, l.unidadReg, insM.unidad);
+          }
+          return l;
+        }).filter(function (l) { return l.insumoId && (l.cantidad + l.danados) > 0; });
         r.estado = (r.checks || []).some(function (c) { return c.v === 'NC'; }) ? 'No conforme' : 'Conforme';
+        break;
+      case 'bajas':
+        if (r.tipo === 'MP' && r.unidadReg && num(r.cantidadReg) > 0) {
+          var rcB = porId(D.recepciones, r.refId), insB = rcB ? porId(D.insumos, rcB.insumoId) : null;
+          if (insB) r.cantidad = convertirU(r.cantidadReg, r.unidadReg, insB.unidad);
+        }
         break;
       case 'despachos': r.items = r.items.filter(function (i) { return i.opId && i.cantidad > 0; }); break;
       case 'pedidos':
@@ -307,6 +473,7 @@ var TP = (function () {
         if (prev) { r.estado = prev.estado; r.despachoId = prev.despachoId || ''; } else { r.estado = 'Pendiente'; r.despachoId = ''; }
         break;
     }
+    if (EXT.prep[coll]) EXT.prep[coll](D, r, prev);
     return r;
   }
 
@@ -339,6 +506,7 @@ var TP = (function () {
         var sub = porId(D.recetas, c.recetaId), op = porId(D.producciones, c.opOrigenId);
         if (!sub) return 'Una de las recetas semielaboradas ya no existe en el catálogo.';
         if (!op || op.anulado) return 'Falta seleccionar el lote de ' + sub.nombre + ', o el lote fue anulado.';
+        if (!loteLiberado(op)) return 'El lote ' + op.lote + ' de ' + sub.nombre + ' está ' + String(op.liberado).toLowerCase() + ' y no puede usarse.';
         if (op.recetaId !== c.recetaId) return 'El lote ' + op.lote + ' no corresponde a ' + sub.nombre + '.';
         if (uso < 0) return 'Cantidad no válida para ' + sub.nombre + '.';
         totOP[op.id] = (totOP[op.id] || 0) + uso;
@@ -370,6 +538,7 @@ var TP = (function () {
       if (!tipoPorNombre(r.tipo)) return 'Seleccione el tipo de insumo.';
       if (UNIDADES.indexOf(r.unidad) < 0) return 'Seleccione la unidad de medida.';
       if (r.stockMin < 0) return 'El stock mínimo no puede ser negativo.';
+      if (r.tempMin !== '' && r.tempMax !== '' && num(r.tempMin) > num(r.tempMax)) return 'La temperatura mínima esperada del insumo no puede ser mayor que la máxima.';
       return '';
     },
     proveedores: function (D, r) {
@@ -426,10 +595,12 @@ var TP = (function () {
       var ins = porId(D.insumos, r.insumoId);
       if (!ins) return 'Seleccione la materia prima o insumo.';
       if (ins.anulado && (!prev || prev.insumoId !== r.insumoId)) return 'El insumo «' + ins.nombre + '» está inactivo.';
-      var pv = porId(D.proveedores, r.proveedorId);
-      if (!pv) return 'Seleccione el proveedor.';
-      if (pv.anulado && (!prev || prev.proveedorId !== r.proveedorId)) return 'El proveedor «' + pv.nombre + '» está inactivo.';
-      if (!r.loteProveedor) return 'Escriba el lote del proveedor (o S/L si no tiene).';
+      if (!r.esSaldoInicial) {
+        var pv = porId(D.proveedores, r.proveedorId);
+        if (!pv) return 'Seleccione el proveedor.';
+        if (pv.anulado && (!prev || prev.proveedorId !== r.proveedorId)) return 'El proveedor «' + pv.nombre + '» está inactivo.';
+        if (!r.loteProveedor) return 'Escriba el lote del proveedor (o S/L si no tiene).';
+      }
       if (!(r.cantidad > 0)) return 'Indique la cantidad recibida.';
       if (ESTADOS_REC.indexOf(r.estado) < 0) return 'Seleccione el estado del lote.';
       if (r.fechaFab && !esFecha(r.fechaFab)) return 'La fecha de fabricación no es válida.';
@@ -450,10 +621,12 @@ var TP = (function () {
       if (!esFecha(r.fecha)) return 'Indique la fecha de producción.';
       var rc = porId(D.recetas, r.recetaId);
       if (!rc || rc.anulado) return 'Seleccione la receta.';
-      if (!(r.tandas > 0)) return 'Indique el número de tandas.';
-      if (!r.consumos.length) return 'Registre al menos un ingrediente con su lote y cantidad.';
-      var e = checkLotesMP(D, r.consumos); if (e) return e;
-      for (var i = 0; i < r.pasos.length; i++) if (r.pasos[i].pcc && !r.pasos[i].valor) return 'Registre el valor medido del punto crítico «' + r.pasos[i].texto + '».';
+      if (!r.esSaldoInicial) {
+        if (!(r.tandas > 0)) return 'Indique el número de tandas.';
+        if (!r.consumos.length) return 'Registre al menos un ingrediente con su lote y cantidad.';
+        var e = checkLotesMP(D, r.consumos); if (e) return e;
+        for (var i = 0; i < r.pasos.length; i++) if (r.pasos[i].pcc && !r.pasos[i].valor) return 'Registre el valor medido del punto crítico «' + r.pasos[i].texto + '».';
+      }
       if (!(r.cantidadProducida > 0)) return 'Indique las unidades producidas.';
       if (r.merma < 0) return 'La merma no puede ser negativa.';
       if (r.lote && !unico(D.producciones, 'lote', r.lote, r.id)) return 'El lote de producto ' + r.lote + ' ya existe.';
@@ -480,6 +653,7 @@ var TP = (function () {
       for (var i = 0; i < r.items.length; i++) {
         var o = porId(D.producciones, r.items[i].opId);
         if (!o || o.anulado) return 'Falta seleccionar el lote de un producto, o el lote fue anulado.';
+        if (!loteLiberado(o)) return 'El lote ' + (o.lote || o.codigo) + ' está ' + String(o.liberado).toLowerCase() + ' por calidad y no puede despacharse.';
         var rc = porId(D.recetas, o.recetaId);
         if (rc && !esRecetaPT(rc)) return '«' + rc.nombre + '» es materia prima interna y no se despacha a clientes.';
         tot[o.id] = (tot[o.id] || 0) + r.items[i].cantidad;
@@ -532,8 +706,67 @@ var TP = (function () {
     if (coll === 'recepciones' && (usoLote(D, r.id) > 0 || bajasLote(D, r.id) > 0)) return 'No se puede anular: el lote ' + r.loteInterno + ' ya tiene consumos o bajas. Anule primero esos registros.';
     if (coll === 'producciones' && (act(D.empaques).some(function (e) { return e.opId === r.id; }) || despOP(D, r.id) > 0 || bajasOP(D, r.id) > 0 || usoOP(D, r.id) > 0)) return 'No se puede anular: el lote ' + r.lote + ' ya fue usado en otra producción, empacado, despachado o tiene bajas. Anule primero esos registros.';
     if (coll === 'pedidos' && r.estado === 'Despachado') return 'Este pedido ya fue despachado. Anule primero el despacho.';
+    if (EXT.deps[coll]) return EXT.deps[coll](D, r) || '';
     return '';
   }
+
+  // Baja masiva desde alertas o inventario (varios lotes en una sola operación atómica)
+  EXT.opMod.bajaMasiva = 'inventario';
+  EXT.ops.bajaMasiva = function (x) {
+    if (x.coll !== 'bajas') return x.fail('Operación no válida.', 'FORMATO');
+    var base = txt(x.req.id, 40);
+    if (!/^[A-Za-z0-9_-]{6,40}$/.test(base)) return x.fail('Identificador de registro no válido.', 'FORMATO');
+    var e = limpiarCon({ fecha: 't10', motivo: 't60', responsable: 't80', obs: 't1000', items: [{ tipo: 't2', refId: 't60', cantidad: 'n', motivo: 't60', modo: 't10' }] }, x.req.entrada || {});
+    if (!esFecha(e.fecha)) return x.fail('Indique la fecha de la baja.');
+    if (typeof TP !== 'undefined' && TP.COST && TP.COST.mesCerrado && TP.COST.mesCerrado(x.D, e.fecha.slice(0, 7))) return x.fail('El mes ya tiene cierre de costos: no se pueden registrar bajas con esa fecha.');
+    if (!e.items.length) return x.fail('Seleccione al menos un lote para dar de baja.');
+    var nuevos = [], ya = [], vistos = {};
+    for (var k = 0; k < e.items.length; k++) {
+      var it = e.items[k], id = base + '-' + k;
+      var existe = porId(x.D.bajas, id); if (existe) { ya.push(existe); continue; }
+      if (it.tipo !== 'MP' && it.tipo !== 'PT') return x.fail('Tipo de lote no válido.', 'FORMATO');
+      var clave = it.tipo + ':' + it.refId;
+      if (vistos[clave]) continue;
+      vistos[clave] = 1;
+      var disp, nom;
+      if (it.tipo === 'MP') {
+        var rc = porId(x.D.recepciones, it.refId);
+        if (!rc || rc.anulado || rc.estado === 'Rechazado') return x.fail('Uno de los lotes de insumo ya no existe o fue rechazado.');
+        disp = dispLote(x.D, rc); nom = rc.loteInterno || rc.codigo || 'lote';
+      } else {
+        var o = porId(x.D.producciones, it.refId);
+        if (!o || o.anulado) return x.fail('Uno de los lotes de producto ya no existe.');
+        disp = dispOP(x.D, o); nom = o.lote || o.codigo || 'lote';
+      }
+      if (!(disp > 0)) continue;
+      var q = it.modo === 'todo' || !(it.cantidad > 0) ? disp : n3(it.cantidad);
+      if (q > disp + 1e-9) return x.fail('El lote ' + nom + ' solo tiene ' + fmt(disp) + ' disponibles.');
+      var mot = it.motivo && MOTIVOS.indexOf(it.motivo) >= 0 ? it.motivo : (e.motivo || '');
+      if (MOTIVOS.indexOf(mot) < 0) return x.fail('Seleccione el motivo de la baja.');
+      nuevos.push({ id: id, fecha: e.fecha, tipo: it.tipo, refId: it.refId, cantidad: q, motivo: mot, responsable: e.responsable || x.u.nombre, obs: e.obs || 'Baja masiva desde alertas de inventario.' });
+    }
+    if (!nuevos.length && !ya.length) return x.fail('Los lotes seleccionados ya no tienen existencias disponibles.');
+    if (nuevos.length) {
+      if (x.insertarLote) {
+        nuevos.forEach(function (r) {
+          asignar(x.D, 'bajas', r);
+          r.creado = x.iso(); r.creadoPor = x.u.usuario; r.anulado = false; r.upd = x.marca();
+          x.D.bajas.push(r);
+        });
+        tocar(x.D);
+        x.insertarLote(x.p, 'bajas', nuevos, x.D);
+      } else {
+        nuevos.forEach(function (r) {
+          asignar(x.D, 'bajas', r);
+          r.creado = x.iso(); r.creadoPor = x.u.usuario; r.anulado = false; r.upd = x.marca();
+          x.guardarCambio(x.p, x.D, 'bajas', r);
+        });
+      }
+    }
+    var todos = ya.concat(nuevos);
+    if (nuevos.length) x.registrarActividad(x.u, x.p, { coll: 'bajas', n: nuevos.length });
+    return x.ok({ rec: todos[0], extra: todos.slice(1).map(function (r) { return { coll: 'bajas', rec: r }; }) });
+  };
 
   // ------------------------------------------------------------------
   // Permisos
@@ -644,7 +877,7 @@ var TP = (function () {
     function hashSesion(t) { return sha256('ses|' + t); }
     function umbral() { return Math.max(1, num(store.getConfig('umbralInactividad')) || 3); }
     function nombrePlanta(id) { var p = id && id !== '*' ? store.getPlanta(id) : null; return p ? p.nombre : (id === '*' ? 'Todas' : ''); }
-    function usuarioPublico(u) { return { usuario: u.usuario, nombre: u.nombre, rol: u.rol, plantaId: u.plantaId, correo: u.correo || '', cambiarClave: !!u.cambiarClave }; }
+    function usuarioPublico(u) { return { usuario: u.usuario, nombre: u.nombre, rol: u.rol, plantaId: u.plantaId, correo: u.correo || '', cambiarClave: !!u.cambiarClave, permisos: permisosDe(u) }; }
     function usuarioAdmin(u) { var o = usuarioPublico(u); o.activo = u.activo !== false; o.creado = u.creado || ''; o.ultimoIngreso = u.ultimoIngreso || ''; o.planta = nombrePlanta(u.plantaId); return o; }
     function plantasDe(u) {
       var ps = store.getPlantas().filter(function (p) { return p.activa !== false; });
@@ -671,7 +904,7 @@ var TP = (function () {
       a.detalle = a.detalle || {};
       a.ultima = h;
       if (cambios.apertura) a.aperturas = num(a.aperturas) + 1;
-      if (cambios.coll) { a.registros = num(a.registros) + 1; a.detalle[cambios.coll] = (a.detalle[cambios.coll] || 0) + 1; }
+      if (cambios.coll) { var inc = Math.max(1, Math.round(num(cambios.n) || 1)); a.registros = num(a.registros) + inc; a.detalle[cambios.coll] = (a.detalle[cambios.coll] || 0) + inc; }
       store.putActividad(a);
     }
 
@@ -679,7 +912,7 @@ var TP = (function () {
       try {
         req = req && typeof req === 'object' ? req : {};
         var a = String(req.accion || '');
-        if (a === 'info') return ok({ version: VERSION, nombre: 'TrazaPlanta' });
+        if (a === 'info') return ok({ version: VERSION, nombre: 'TrazaPlanta', unaEmpresa: !!opt.unaEmpresa });
         if (a === 'login') return store.lock(function () { return login(req); });
         var u = sesion(req);
         if (!u) return fail('Su sesión terminó. Ingrese de nuevo.', 'SESION');
@@ -692,6 +925,7 @@ var TP = (function () {
           case 'clave': return store.lock(function () { return cambiarClave(u, req); });
           case 'pull': return pull(u, req);
           case 'escribir': return store.lock(function () { return escribir(u, req); });
+          case 'importar': return store.lock(function () { return importar(u, req); });
         }
         if (a.indexOf('admin.') === 0) {
           if (u.rol !== 'super') return fail('Solo el administrador general puede hacer esto.', 'PERMISO');
@@ -733,7 +967,10 @@ var TP = (function () {
       var p = String(req.plantaId || '');
       if (!accesoPlanta(u, p) || !store.getPlanta(p)) return fail('No tiene acceso a esa planta.', 'PERMISO');
       var desde = num(req.desde), t = store.now(), out = {};
-      COLECCIONES.forEach(function (c) { out[c] = store.getColl(p, c).filter(function (r) { return !desde || num(r.upd) > desde; }); });
+      COLECCIONES.forEach(function (c) {
+        if (OCULTABLES.indexOf(c) >= 0 && nivel(u, MOD_COLL[c]) === 'n') { out[c] = []; return; }
+        out[c] = store.getColl(p, c).filter(function (r) { return !desde || num(r.upd) > desde; }).map(function (r) { return filtrarPrivados(u, c, r); });
+      });
       return ok({ serverTime: t, completo: !desde, colecciones: out });
     }
 
@@ -743,16 +980,314 @@ var TP = (function () {
       if (!planta || !accesoPlanta(u, p)) return fail('No tiene acceso a esa planta.', 'PERMISO');
       if (planta.activa === false && u.rol !== 'super') return fail('Esta planta está desactivada.', 'PERMISO');
       if (COLECCIONES.indexOf(coll) < 0) return fail('Tipo de registro desconocido.', 'FORMATO');
-      var D = datosDe(store, p);
-      if (op === 'crear') return crear(u, p, D, coll, req.rec || {});
-      if (op === 'editar') return editar(u, p, D, coll, req.rec || {}, req.motivo);
-      if (op === 'anular') return anular(u, p, D, coll, String(req.id || ''), req.motivo);
-      if (op === 'reactivar') return reactivar(u, p, D, coll, String(req.id || ''));
-      if (op === 'estado') return cambiarEstado(u, p, D, coll, String(req.id || ''), String(req.estado || ''), req.motivo);
-      return fail('Operación desconocida.', 'FORMATO');
+      var mod = EXT.opMod[op] || MOD_COLL[coll];
+      if (nivel(u, mod) !== 'e') { var mm = moduloDe(mod); return fail('Su usuario no tiene permiso para registrar en «' + (mm ? mm.t : mod) + '». Pídale el acceso al administrador.', 'PERMISO'); }
+      var D = datosDe(store, p), res;
+      if (op === 'crear') res = crear(u, p, D, coll, req.rec || {});
+      else if (op === 'editar') res = editar(u, p, D, coll, req.rec || {}, req.motivo);
+      else if (op === 'anular') res = anular(u, p, D, coll, String(req.id || ''), req.motivo);
+      else if (op === 'reactivar') res = reactivar(u, p, D, coll, String(req.id || ''));
+      else if (op === 'estado') res = cambiarEstado(u, p, D, coll, String(req.id || ''), String(req.estado || ''), req.motivo);
+      else if (EXT.ops[op]) res = EXT.ops[op]({ u: u, p: p, D: D, coll: coll, req: req, planta: planta, ok: ok, fail: fail, iso: iso, marca: marca, guardarCambio: guardarCambio, insertarLote: insertarLoteStore, registrarActividad: registrarActividad, alertar: alertar, nivel: function (m) { return nivel(u, m); } });
+      else return fail('Operación desconocida.', 'FORMATO');
+      if (res && res.ok && res.data) {
+        if (res.data.rec) res.data.rec = filtrarPrivados(u, coll, res.data.rec);
+        (res.data.extra || []).forEach(function (x) { x.rec = filtrarPrivados(u, x.coll, x.rec); });
+      }
+      return res;
+    }
+    function insertarLoteStore(p, coll, lista, D) {
+      if (!lista || !lista.length) return;
+      if (store.insertarLote) store.insertarLote(p, coll, lista, D);
+      else lista.forEach(function (r) { store.insertar(p, coll, r, D); });
     }
     function reemplazarEn(D, coll, r) { var a = D[coll]; for (var i = 0; i < a.length; i++) if (a[i].id === r.id) { a[i] = r; tocar(D); return; } a.push(r); tocar(D); }
     function guardarCambio(p, D, coll, r) { reemplazarEn(D, coll, r); store.reemplazar(p, coll, r, D); }
+
+    // ----- Importación masiva desde Excel (lote rápido directo al servidor)
+    function buscarPorRef(lista, ref) {
+      var k = normTexto(ref);
+      if (!k) return null;
+      var i, r;
+      for (i = 0; i < lista.length; i++) {
+        r = lista[i];
+        if (r.anulado) continue;
+        if (normTexto(r.codigo) === k || normTexto(r.nombre) === k) return r;
+      }
+      return null;
+    }
+    function resolverTipoInsumo(v) {
+      var k = normTexto(v);
+      if (!k) return '';
+      for (var i = 0; i < TIPOS.length; i++) {
+        if (normTexto(TIPOS[i].k) === k || normTexto(TIPOS[i].p) === k) return TIPOS[i].k;
+      }
+      if (k.indexOf('prim') >= 0) return 'Materia prima';
+      if (k.indexOf('adit') >= 0 || k.indexOf('condim') >= 0) return 'Aditivo o ingrediente menor';
+      if (k.indexOf('empaque prim') >= 0 || k === 'bolsa') return 'Empaque primario';
+      if (k.indexOf('empaque sec') >= 0 || k === 'caja') return 'Empaque secundario';
+      if (k.indexOf('otro') >= 0) return 'Otro insumo';
+      return '';
+    }
+    function resolverUnidad(v, def) {
+      var k = normTexto(v);
+      if (!k) return def || '';
+      var map = { kg: 'kg', kilo: 'kg', kilos: 'kg', kilogramo: 'kg', kilogramos: 'kg', g: 'g', gr: 'g', gramo: 'g', gramos: 'g', l: 'L', lt: 'L', lts: 'L', litro: 'L', litros: 'L', ml: 'mL', mililitro: 'mL', mililitros: 'mL', cc: 'mL', und: 'und', u: 'und', un: 'und', unidad: 'und', unidades: 'und', pza: 'und', pieza: 'und' };
+      return map[k] || (UNIDADES.indexOf(String(v).trim()) >= 0 ? String(v).trim() : (def || ''));
+    }
+    function resolverAlmac(v) {
+      var k = normTexto(v);
+      if (!k) return ALMAC[0];
+      for (var i = 0; i < ALMAC.length; i++) if (normTexto(ALMAC[i]) === k) return ALMAC[i];
+      if (k.indexOf('congel') >= 0) return ALMAC[2];
+      if (k.indexOf('refrig') >= 0 || k.indexOf('frio') >= 0) return ALMAC[1];
+      if (k.indexOf('empaq') >= 0) return ALMAC[3];
+      return ALMAC[0];
+    }
+    function resolverDestino(v) {
+      var k = normTexto(v);
+      if (!k || k === 'pt' || k.indexOf('terminado') >= 0) return 'PT';
+      if (k === 'mp' || k.indexOf('semi') >= 0 || k.indexOf('interna') >= 0) return 'MP';
+      if (k === 'ambos') return 'AMBOS';
+      return 'PT';
+    }
+    function parseParesTexto(texto) {
+      if (Array.isArray(texto)) return texto;
+      var s = String(texto || '').trim();
+      if (!s) return [];
+      return s.split(/[;\n]+/).map(function (parte) {
+        var p = parte.trim();
+        if (!p) return null;
+        var m = /^(.+?)\s*[:=×x]\s*([0-9]+(?:[.,][0-9]+)?)\s*$/i.exec(p);
+        if (!m) m = /^(.+?)\s+([0-9]+(?:[.,][0-9]+)?)\s*$/i.exec(p);
+        if (!m) return { ref: p, cant: 0 };
+        return { ref: m[1].trim(), cant: num(m[2]) };
+      }).filter(Boolean);
+    }
+    function importar(u, req) {
+      var p = String(req.plantaId || ''), coll = String(req.coll || '');
+      var planta = store.getPlanta(p);
+      if (!planta || !accesoPlanta(u, p)) return fail('No tiene acceso a esa planta.', 'PERMISO');
+      if (planta.activa === false && u.rol !== 'super') return fail('Esta planta está desactivada.', 'PERMISO');
+      if (IMPORT_COLLS.indexOf(coll) < 0) return fail('Tipo de hoja no soportado para importación: ' + coll, 'FORMATO');
+      var mod = MOD_COLL[coll];
+      if (nivel(u, mod) !== 'e') { var mm = moduloDe(mod); return fail('Su usuario no tiene permiso para importar en «' + (mm ? mm.t : mod) + '».', 'PERMISO'); }
+      var filas = Array.isArray(req.filas) ? req.filas : [];
+      if (!filas.length) return ok({ coll: coll, creados: 0, omitidos: 0, errores: [] });
+      if (filas.length > 250) return fail('Envíe máximo 250 filas por lote.', 'FORMATO');
+
+      var omitirExist = req.omitirExistentes !== false;
+      var puedeCostos = nivel(u, 'costos') === 'e';
+      var D = datosDe(store, p);
+      var nuevos = [], omitidos = [], errores = [], provTocados = {};
+
+      for (var idx = 0; idx < filas.length; idx++) {
+        var raw = filas[idx] || {}, numFila = raw._fila || (idx + 2);
+        var r = null, errMsg = '';
+        try {
+          if (coll === 'insumos') {
+            var nomI = txt(raw.nombre, 120);
+            if (!nomI) { errMsg = 'Falta el nombre del insumo.'; }
+            else if (omitirExist && buscarPorRef(D.insumos, nomI)) { omitidos.push({ fila: numFila, nombre: nomI }); continue; }
+            else {
+              var tipoI = resolverTipoInsumo(raw.tipo || 'Materia prima');
+              var uniI = resolverUnidad(raw.unidad, '');
+              if (!tipoI) errMsg = 'Tipo de insumo no reconocido («' + raw.tipo + '»). Use MP, AD, EP, ES u OI.';
+              else if (!uniI) errMsg = 'Unidad no reconocida («' + raw.unidad + '»). Use kg, g, L, mL o und.';
+              else r = { nombre: nomI, tipo: tipoI, unidad: uniI, stockMin: num(raw.stockMin), almacenamiento: resolverAlmac(raw.almacenamiento), alergenos: txt(raw.alergenos, 200), especificacion: txt(raw.especificacion, 500), categoriaCalidad: txt(raw.categoriaCalidad, 60) };
+            }
+          } else if (coll === 'proveedores') {
+            var nomP = txt(raw.nombre, 120);
+            if (!nomP) { errMsg = 'Falta el nombre del proveedor.'; }
+            else if (omitirExist && buscarPorRef(D.proveedores, nomP)) { omitidos.push({ fila: numFila, nombre: nomP }); continue; }
+            else {
+              var estP = ESTADOS_PROV.indexOf(txt(raw.estado, 30)) >= 0 ? txt(raw.estado, 30) : 'Aprobado';
+              r = { nombre: nomP, nit: txt(raw.nit, 40), contacto: txt(raw.contacto, 80), telefono: txt(raw.telefono, 60), correo: txt(raw.correo, 120), ciudad: txt(raw.ciudad, 80), estado: estP, insumos: [], obs: txt(raw.obs, 500) };
+            }
+          } else if (coll === 'clientes') {
+            var nomC = txt(raw.nombre, 120);
+            if (!nomC) { errMsg = 'Falta el nombre del cliente.'; }
+            else if (omitirExist && buscarPorRef(D.clientes, nomC)) { omitidos.push({ fila: numFila, nombre: nomC }); continue; }
+            else {
+              r = { nombre: nomC, nit: txt(raw.nit, 40), contacto: txt(raw.contacto, 80), telefono: txt(raw.telefono, 60), correo: txt(raw.correo, 120), direccion: txt(raw.direccion, 200), habituales: [], obs: txt(raw.obs, 500) };
+            }
+          } else if (coll === 'recetas') {
+            var nomR = txt(raw.nombre, 120);
+            if (!nomR) { errMsg = 'Falta el nombre del producto / receta.'; }
+            else if (omitirExist && buscarPorRef(D.recetas, nomR)) { omitidos.push({ fila: numFila, nombre: nomR }); continue; }
+            else {
+              var ings = [], emps = [], fIng = '', fEmp = '';
+              parseParesTexto(raw.ingredientes).forEach(function (it) {
+                if (fIng) return;
+                var m = buscarPorRef(D.insumos, it.ref);
+                if (m) { ings.push({ insumoId: m.id, cantidad: it.cant }); return; }
+                var sr = buscarPorRef(D.recetas, it.ref);
+                if (sr && esRecetaMP(sr)) { ings.push({ recetaId: sr.id, cantidad: it.cant }); return; }
+                fIng = 'Ingrediente «' + it.ref + '» no encontrado en Insumos ni en Semielaborados.';
+              });
+              parseParesTexto(raw.empaques).forEach(function (it) {
+                if (fEmp) return;
+                var m = buscarPorRef(D.insumos, it.ref);
+                if (m) emps.push({ insumoId: m.id, upe: it.cant || 1 });
+                else fEmp = 'Empaque «' + it.ref + '» no encontrado en Insumos.';
+              });
+              if (fIng) errMsg = fIng;
+              else if (fEmp) errMsg = fEmp;
+              else {
+                r = {
+                  nombre: nomR, presentacion: txt(raw.presentacion, 120), destino: resolverDestino(raw.destino),
+                  unidad: resolverUnidad(raw.unidad, 'und'), rendimiento: num(raw.rendimiento) || 1,
+                  vidaUtil: num(raw.vidaUtil), almacenamiento: resolverAlmac(raw.almacenamiento),
+                  ingredientes: ings, pasos: [], empaques: emps, obs: txt(raw.obs, 500)
+                };
+                if (puedeCostos) { r.precioVenta = num(raw.precioVenta); r.ivaVenta = num(raw.ivaVenta); }
+              }
+            }
+          } else if (coll === 'recepciones') {
+            var insR = buscarPorRef(D.insumos, raw.insumo);
+            var saldoIni = esSi(raw.esSaldoInicial) || normTexto(raw.proveedor) === 'saldo inicial';
+            var prvR = saldoIni ? null : buscarPorRef(D.proveedores, raw.proveedor);
+            if (!insR) errMsg = 'Insumo «' + (raw.insumo || '') + '» no encontrado (cárguelo primero en la hoja Insumos).';
+            else if (!saldoIni && !prvR) errMsg = 'Proveedor «' + (raw.proveedor || '') + '» no encontrado (cárguelo en Proveedores o marque Saldo inicial = Sí).';
+            else {
+              var estRec = ESTADOS_REC.indexOf(txt(raw.estado, 20)) >= 0 ? txt(raw.estado, 20) : 'Aprobado';
+              var fRec = normFecha(raw.fecha) || hoy();
+              r = {
+                fecha: fRec, insumoId: insR.id, proveedorId: saldoIni ? '' : prvR.id,
+                esSaldoInicial: saldoIni, loteProveedor: txt(raw.loteProveedor, 60) || (saldoIni ? 'SALDO-INI' : 'MIG-' + fRec.replace(/-/g, '')),
+                loteInterno: txt(raw.loteInterno, 60), cantidad: num(raw.cantidad),
+                fechaFab: normFecha(raw.fechaFab), fechaVenc: normFecha(raw.fechaVenc),
+                factura: txt(raw.factura, 60), temperatura: txt(raw.temperatura, 20),
+                checks: checksPara(insR).map(function (t) { return { t: t, v: 'C' }; }),
+                estado: estRec, recibio: txt(raw.recibio, 80) || u.nombre, obs: txt(raw.obs, 1000) || 'Migrado desde Excel'
+              };
+              if (puedeCostos) {
+                var cuR = num(raw.costoUnitario);
+                r.costoUnitario = cuR; r.ivaPct = num(raw.ivaPct); r.sinCosto = !(cuR > 0);
+              }
+            }
+          } else if (coll === 'producciones') {
+            var rctP = buscarPorRef(D.recetas, raw.producto);
+            if (!rctP) errMsg = 'Producto / receta «' + (raw.producto || '') + '» no encontrado (cárguelo primero en la hoja Recetas).';
+            else {
+              var fOp = normFecha(raw.fecha) || hoy();
+              var tandasP = num(raw.tandas) || 1;
+              var cantP = num(raw.cantidadProducida) || n3(num(rctP.rendimiento) * tandasP);
+              var saldoP = esSi(raw.esSaldoInicial);
+              var consumosP = [], faltaStock = '';
+              if (!saldoP && (rctP.ingredientes || []).length) {
+                for (var g = 0; g < rctP.ingredientes.length; g++) {
+                  var ing = rctP.ingredientes[g], reqCant = n3(num(ing.cantidad) * tandasP);
+                  if (!(reqCant > 0)) continue;
+                  if (ing.recetaId) {
+                    var subR = porId(D.recetas, ing.recetaId);
+                    var asgS = asignarFEFO(lotesPT(D, ing.recetaId), function (x) { return dispOP(D, x); }, reqCant);
+                    if (asgS.faltante > 1e-6) { faltaStock = 'Stock insuficiente de semielaborado «' + (subR ? subR.nombre : '') + '» (faltan ' + fmt(asgS.faltante) + '). Cárguelo antes o marque Saldo inicial = Sí.'; break; }
+                    asgS.lineas.forEach(function (l) { consumosP.push({ recetaId: ing.recetaId, opOrigenId: l.id, cantidad: l.cantidad }); });
+                  } else {
+                    var subI = porId(D.insumos, ing.insumoId);
+                    var asgI = asignarFEFO(lotesDisp(D, ing.insumoId), function (x) { return dispLote(D, x); }, reqCant);
+                    if (asgI.faltante > 1e-6) { faltaStock = 'Stock insuficiente de «' + (subI ? subI.nombre : '') + '» (faltan ' + fmt(asgI.faltante) + ' ' + (subI ? subI.unidad : '') + '). Cárguelo en Recepciones o marque Saldo inicial = Sí.'; break; }
+                    asgI.lineas.forEach(function (l) { consumosP.push({ insumoId: ing.insumoId, recepcionId: l.id, cantidad: l.cantidad }); });
+                  }
+                }
+              }
+              if (faltaStock) errMsg = faltaStock;
+              else {
+                var fvOp = normFecha(raw.fechaVenc) || (num(rctP.vidaUtil) > 0 ? sumarDias(fOp, rctP.vidaUtil) : '');
+                r = {
+                  fecha: fOp, recetaId: rctP.id, tandas: tandasP, lote: txt(raw.lote, 60),
+                  fechaVenc: fvOp, responsable: txt(raw.responsable, 80) || u.nombre,
+                  esSaldoInicial: saldoP, costoInicialUnit: saldoP && puedeCostos ? num(raw.costoInicialUnit) : 0,
+                  liberado: 'Liberado', consumos: consumosP,
+                  pasos: (rctP.pasos || []).map(function (ps) { return { texto: ps.texto, parametro: ps.parametro || '', pcc: !!ps.pcc, valor: ps.pcc ? 'OK (migración)' : '', cumple: true }; }),
+                  cantidadProducida: cantP, merma: num(raw.merma), obs: txt(raw.obs, 1000) || 'Migrado desde Excel'
+                };
+              }
+            }
+          } else if (coll === 'despachos') {
+            var cliD = buscarPorRef(D.clientes, raw.cliente);
+            var rctD = buscarPorRef(D.recetas, raw.producto);
+            var cantD = num(raw.cantidad);
+            if (!cliD) errMsg = 'Cliente «' + (raw.cliente || '') + '» no encontrado (cárguelo primero en la hoja Clientes).';
+            else if (!rctD) errMsg = 'Producto «' + (raw.producto || '') + '» no encontrado (cárguelo en Recetas).';
+            else if (!(cantD > 0)) errMsg = 'Indique una cantidad mayor a 0.';
+            else {
+              var itemsD = [], loteTxt = txt(raw.lote, 60);
+              if (loteTxt) {
+                var opEsp = act(D.producciones).filter(function (o) { return o.recetaId === rctD.id && normTexto(o.lote) === normTexto(loteTxt) && loteLiberado(o); })[0];
+                if (!opEsp) errMsg = 'No se encontró el lote «' + loteTxt + '» disponible para «' + rctD.nombre + '».';
+                else if (dispOP(D, opEsp) + 1e-9 < cantD) errMsg = 'El lote «' + loteTxt + '» solo tiene ' + fmt(dispOP(D, opEsp)) + ' disponibles.';
+                else itemsD.push({ opId: opEsp.id, cantidad: cantD });
+              } else {
+                var asgD = asignarFEFO(lotesPT(D, rctD.id), function (x) { return dispOP(D, x); }, cantD);
+                if (asgD.faltante > 1e-6) errMsg = 'Inventario insuficiente de «' + rctD.nombre + '» para despachar ' + fmt(cantD) + ' (faltan ' + fmt(asgD.faltante) + '). Cargue primero la Producción o saldo inicial.';
+                else asgD.lineas.forEach(function (l) { itemsD.push({ opId: l.id, cantidad: l.cantidad }); });
+              }
+              if (!errMsg) {
+                r = {
+                  fecha: normFecha(raw.fecha) || hoy(), clienteId: cliD.id, pedidoId: '',
+                  remision: txt(raw.remision, 60), items: itemsD,
+                  placa: txt(raw.placa, 20), conductor: txt(raw.conductor, 80), temperatura: txt(raw.temperatura, 20),
+                  responsable: txt(raw.responsable, 80) || u.nombre,
+                  checks: CK_DES.map(function (t) { return { t: t, v: 'C' }; }),
+                  obs: txt(raw.obs, 1000) || 'Migrado desde Excel'
+                };
+                if (puedeCostos) { r.tipoSalida = txt(raw.tipoSalida, 25) || 'Venta'; r.facturaVenta = txt(raw.facturaVenta, 60); }
+              }
+            }
+          } else if (coll === 'pedidos') {
+            var cliPd = buscarPorRef(D.clientes, raw.cliente);
+            var rctPd = buscarPorRef(D.recetas, raw.producto);
+            var cantPd = num(raw.cantidad);
+            if (!cliPd) errMsg = 'Cliente «' + (raw.cliente || '') + '» no encontrado.';
+            else if (!rctPd) errMsg = 'Producto «' + (raw.producto || '') + '» no encontrado.';
+            else if (!(cantPd > 0)) errMsg = 'Indique una cantidad mayor a 0.';
+            else {
+              r = {
+                clienteId: cliPd.id, fechaPedido: normFecha(raw.fechaPedido) || hoy(),
+                fechaEntrega: normFecha(raw.fechaEntrega) || hoy(),
+                items: [{ recetaId: rctPd.id, cantidad: cantPd }],
+                nota: txt(raw.nota, 500), recibio: txt(raw.recibio, 80) || u.nombre
+              };
+            }
+          }
+          if (!errMsg && r) {
+            r = limpiar(coll, r); r.id = uid();
+            if (EXT.privados[coll] && !puedeCostos) EXT.privados[coll].quitar(r);
+            preparar(D, coll, r, null);
+            var ev = validar(D, coll, r, null);
+            if (ev) errMsg = ev;
+            else if (EXT.alCrear[coll]) { var ev2 = EXT.alCrear[coll](D, r, nivel(u, 'costos')); if (ev2) errMsg = ev2; }
+            if (!errMsg) {
+              asignar(D, coll, r);
+              r.creado = iso(); r.creadoPor = u.usuario; r.anulado = false; r.upd = marca();
+              D[coll].push(r); nuevos.push(r); tocar(D);
+              if (coll === 'recepciones' && r.proveedorId) {
+                var pvM = porId(D.proveedores, r.proveedorId);
+                if (pvM && (pvM.insumos || []).indexOf(r.insumoId) < 0) {
+                  pvM.insumos = (pvM.insumos || []).concat([r.insumoId]); pvM.upd = marca();
+                  provTocados[pvM.id] = pvM;
+                }
+              }
+            }
+          }
+        } catch (ex) {
+          errMsg = ex && ex.message ? ex.message : String(ex);
+        }
+        if (errMsg) errores.push({ fila: numFila, error: errMsg });
+      }
+
+      if (nuevos.length) {
+        insertarLoteStore(p, coll, nuevos, D);
+        Object.keys(provTocados).forEach(function (pid) { store.reemplazar(p, 'proveedores', provTocados[pid], D); });
+        registrarActividad(u, p, { coll: coll, n: nuevos.length });
+      }
+      return ok({
+        coll: coll, creados: nuevos.length, omitidos: omitidos.length,
+        errores: errores, registros: nuevos.map(function (x) { return filtrarPrivados(u, coll, x); })
+      });
+    }
 
     function crear(u, p, D, coll, src) {
       var id = txt(src.id, 60);
@@ -760,8 +1295,10 @@ var TP = (function () {
       var ya = porId(D[coll], id);
       if (ya) return ok({ rec: ya, extra: [], repetido: true });
       var r = limpiar(coll, src); r.id = id;
+      if (EXT.privados[coll] && nivel(u, 'costos') !== 'e') EXT.privados[coll].quitar(r);
       preparar(D, coll, r, null);
       var e = validar(D, coll, r, null); if (e) return fail(e);
+      if (EXT.alCrear[coll]) { var e2 = EXT.alCrear[coll](D, r, nivel(u, 'costos')); if (e2) return fail(e2); }
       asignar(D, coll, r);
       r.creado = iso(); r.creadoPor = u.usuario; r.anulado = false; r.upd = marca();
       store.insertar(p, coll, r, D); D[coll].push(r); tocar(D);
@@ -778,8 +1315,17 @@ var TP = (function () {
           guardarCambio(p, D, 'proveedores', pv2); extra.push({ coll: 'proveedores', rec: pv2 });
         }
       }
+      if (EXT.despuesCrear && EXT.despuesCrear[coll]) EXT.despuesCrear[coll]({ u: u, p: p, D: D, r: r, extra: extra, iso: iso, marca: marca, guardarCambio: guardarCambio });
       registrarActividad(u, p, { coll: coll });
+      alertar(p, coll, r, D);
       return ok({ rec: r, extra: extra });
+    }
+    function alertar(p, coll, r, D) {
+      if (!store.alertar || !EXT.alertas.length) return;
+      try {
+        var pl = store.getPlanta(p) || {};
+        EXT.alertas.forEach(function (fn) { var m = fn(D, coll, r, pl); if (m) store.alertar(m, store.getConfig('correosAlertas') || ''); });
+      } catch (e) { /* una alerta fallida nunca bloquea el registro */ }
     }
 
     function exigirEdicion(u) { return puede(u, 'editar') ? '' : 'Su usuario puede registrar información, pero no modificarla. Solicite la corrección al administrador.'; }
@@ -793,6 +1339,7 @@ var TP = (function () {
       if (coll === 'pedidos' && prev.estado !== 'Pendiente') return fail('Solo se pueden corregir pedidos pendientes.');
       motivo = txt(motivo, 300); if (motivo.length < 3) return fail('Escriba el motivo de la corrección.');
       var r = limpiar(coll, src); r.id = prev.id;
+      if (EXT.privados[coll] && nivel(u, 'costos') !== 'e') EXT.privados[coll].conservar(r, prev);
       preparar(D, coll, r, prev);
       if (coll === 'recepciones' && !r.loteInterno) r.loteInterno = prev.loteInterno;
       var e = validar(D, coll, r, prev); if (e) return fail(e);
@@ -855,7 +1402,12 @@ var TP = (function () {
         case 'actividad': return ok(store.listActividad({ desde: txt(req.desde, 10), hasta: txt(req.hasta, 10), plantaId: txt(req.plantaId, 60) }).map(normAct).sort(function (a, b) { return (b.fecha + b.ultima).localeCompare(a.fecha + a.ultima); }).slice(0, 3000));
         case 'config':
           if (req.umbral != null && req.umbral !== '') store.setConfig('umbralInactividad', String(Math.max(1, Math.min(60, Math.round(num(req.umbral))))));
-          return ok({ umbral: umbral() });
+          if (req.correos != null) {
+            var cs = String(req.correos).split(/[\s,;]+/).filter(Boolean);
+            if (cs.some(function (c) { return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c); })) return fail('Revise los correos: hay uno con formato no válido.');
+            store.setConfig('correosAlertas', cs.slice(0, 10).join(', '));
+          }
+          return ok({ umbral: umbral(), correos: store.getConfig('correosAlertas') || '' });
       }
       return fail('Acción de administración desconocida.', 'FORMATO');
     }
@@ -869,7 +1421,7 @@ var TP = (function () {
       var f = hoy(new Date(store.now())), desde = sumarDias(f, -34);
       var acts = store.listActividad({ desde: desde }).map(normAct), users = store.getUsers();
       return {
-        hoy: f, umbral: umbral(),
+        hoy: f, umbral: umbral(), correos: store.getConfig('correosAlertas') || '',
         plantas: store.getPlantas().map(function (p) {
           var us = users.filter(function (x) { return x.plantaId === p.id && x.rol !== 'super'; });
           var ac = acts.filter(function (a) { return a.plantaId === p.id && a.rol !== 'super'; });
@@ -880,7 +1432,7 @@ var TP = (function () {
           var ultFecha = ult ? ult.fecha : '';
           if (!ultFecha) us.forEach(function (x) { var fx = String(x.ultimoIngreso || '').slice(0, 10); if (fx > ultFecha) ultFecha = fx; });
           return {
-            id: p.id, nombre: p.nombre, ciudad: p.ciudad || '', nit: p.nit || '', contacto: p.contacto || '', telefono: p.telefono || '', activa: p.activa !== false, enlace: p.enlace || '', creada: p.creada || '',
+            id: p.id, nombre: p.nombre, ciudad: p.ciudad || '', nit: p.nit || '', direccion: p.direccion || '', contacto: p.contacto || '', telefono: p.telefono || '', activa: p.activa !== false, enlace: p.enlace || '', creada: p.creada || '',
             usuarios: us.length, usuariosActivos: us.filter(function (x) { return x.activo !== false; }).length,
             ultimaFecha: ultFecha, ultimaHora: ult ? ult.ultima : '', ultimoUsuario: ult ? ult.nombre : '',
             ultimoRegistro: ultReg ? ultReg.fecha : '', diasSinRegistro: ultReg ? difDias(ultReg.fecha, f) : null,
@@ -895,11 +1447,12 @@ var TP = (function () {
       if (!nombre) return fail('Escriba el nombre de la planta.');
       var lista = store.getPlantas();
       if (lista.some(function (x) { return x.id !== src.id && String(x.nombre).toLowerCase() === nombre.toLowerCase(); })) return fail('Ya existe una planta con ese nombre.');
-      var datos = { nombre: nombre, nit: txt(src.nit, 40), ciudad: txt(src.ciudad, 80), contacto: txt(src.contacto, 80), telefono: txt(src.telefono, 60), activa: src.activa !== false };
+      var datos = { nombre: nombre, nit: txt(src.nit, 40), ciudad: txt(src.ciudad, 80), direccion: txt(src.direccion, 200), contacto: txt(src.contacto, 80), telefono: txt(src.telefono, 60), activa: src.activa !== false };
       if (src.id) {
         var p = store.getPlanta(src.id); if (!p) return fail('La planta no existe.');
         Object.assign(p, datos); store.putPlanta(p); return ok(p);
       }
+      if (opt.unaEmpresa && lista.length) return fail('Esta instalación es para una sola empresa. Edite los datos de la empresa en lugar de crear otra.');
       var np = Object.assign({ id: 'pl' + String(rnd()).replace(/[^a-z0-9]/gi, '').slice(0, 14), creada: marcaLocal(store.now()), hojaId: '', enlace: '' }, datos);
       store.crearPlanta(np);
       return ok(store.getPlanta(np.id) || np);
@@ -909,20 +1462,22 @@ var TP = (function () {
       var nombre = txt(src.nombre, 80), rol = String(src.rol || ''), correo = txt(src.correo, 120);
       if (!ROLES[rol]) return fail('Seleccione el nivel del usuario.');
       var plantaId = rol === 'super' ? '*' : txt(src.plantaId, 60);
+      if (opt.unaEmpresa && rol !== 'super' && !store.getPlanta(plantaId)) { var unica = store.getPlantas()[0]; if (unica) plantaId = unica.id; }
+      var permisos = rol === 'super' ? {} : limpiarPermisos(src.permisos);
       if (rol !== 'super' && !store.getPlanta(plantaId)) return fail('Seleccione la planta del usuario.');
       if (!nombre) return fail('Escriba el nombre de la persona.');
       if (nuevo) {
         if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) return fail('El usuario debe tener de 3 a 30 caracteres: letras sin tildes, números, punto o guion. Sin espacios.');
         if (store.getUser(usuario)) return fail('El usuario «' + usuario + '» ya existe. Escoja otro.');
         var clave = claveTemporal();
-        var nu = crearUsuarioObj({ usuario: usuario, nombre: nombre, rol: rol, plantaId: plantaId, correo: correo }, clave, rnd());
+        var nu = crearUsuarioObj({ usuario: usuario, nombre: nombre, rol: rol, plantaId: plantaId, correo: correo, permisos: permisos }, clave, rnd());
         store.putUser(nu);
         return ok({ usuario: usuarioAdmin(nu), clave: clave });
       }
       var u0 = store.getUser(usuario); if (!u0) return fail('El usuario no existe.');
       var activo = src.activo !== false;
       if (usuario === yo.usuario && (!activo || rol !== 'super')) return fail('No puede quitarse a sí mismo el nivel de administrador ni desactivar su propio usuario.');
-      Object.assign(u0, { nombre: nombre, rol: rol, plantaId: plantaId, correo: correo, activo: activo });
+      Object.assign(u0, { nombre: nombre, rol: rol, plantaId: plantaId, correo: correo, activo: activo, permisos: permisos });
       store.putUser(u0);
       if (!activo) store.delSesionesDe(u0.usuario);
       return ok({ usuario: usuarioAdmin(u0) });
@@ -940,18 +1495,24 @@ var TP = (function () {
 
   return {
     VERSION: VERSION, COLECCIONES: COLECCIONES, CATALOGOS: CATALOGOS, EDITABLES: EDITABLES, HOJA: HOJA, NOMBRES: NOMBRES,
-    TIPOS: TIPOS, UNIDADES: UNIDADES, ALMAC: ALMAC, MOTIVOS: MOTIVOS, ESTADOS_PROV: ESTADOS_PROV, ESTADOS_REC: ESTADOS_REC, ESTADOS_PED: ESTADOS_PED, DESTINOS_RCT: DESTINOS_RCT, DESTINOS_LBL: DESTINOS_LBL, ROLES: ROLES,
+    TIPOS: TIPOS, UNIDADES: UNIDADES, FAMILIAS_U: FAMILIAS_U, convertirU: convertirU, sonCompatiblesU: sonCompatiblesU, opcionesUnidad: opcionesUnidad,
+    ALMAC: ALMAC, MOTIVOS: MOTIVOS, ESTADOS_PROV: ESTADOS_PROV, ESTADOS_REC: ESTADOS_REC, ESTADOS_PED: ESTADOS_PED, ESTADOS_LIB: ESTADOS_LIB,
+    DESTINOS_RCT: DESTINOS_RCT, DESTINOS_LBL: DESTINOS_LBL, CATS_CALIDAD: CATS_CALIDAD, TIPOS_CONTROL: TIPOS_CONTROL, CHECKS_CAT: CHECKS_CAT, ROLES: ROLES,
     CK_ALIM: CK_ALIM, CK_EMP: CK_EMP, CK_OTRO: CK_OTRO, CK_EMQ: CK_EMQ, CK_DES: CK_DES,
     z2: z2, hoy: hoy, hora: hora, marcaLocal: marcaLocal, parseF: parseF, sumarDias: sumarDias, difDias: difDias, yymmdd: yymmdd,
     n3: n3, num: num, txt: txt, fmt: fmt, esFecha: esFecha, act: act, porId: porId, copia: copia, uid: uid, plural: plural, detalleTxt: detalleTxt,
-    tipoPorNombre: tipoPorNombre, esEmpaque: esEmpaque, checksPara: checksPara, destinoReceta: destinoReceta, unidadReceta: unidadReceta, esRecetaPT: esRecetaPT, esRecetaMP: esRecetaMP,
+    normTexto: normTexto, normFecha: normFecha, esSi: esSi, IMPORT_COLLS: IMPORT_COLLS,
+    tipoPorNombre: tipoPorNombre, esEmpaque: esEmpaque, checksPara: checksPara, destinoReceta: destinoReceta, unidadReceta: unidadReceta, esRecetaPT: esRecetaPT, esRecetaMP: esRecetaMP, loteLiberado: loteLiberado,
     sha256: sha256, hashClave: hashClave, claveTemporal: claveTemporal, crearUsuarioObj: crearUsuarioObj,
     tocar: tocar, usoLote: usoLote, bajasLote: bajasLote, dispLote: dispLote, stockInsumo: stockInsumo, fefo: fefo, lotesDisp: lotesDisp,
     despOP: despOP, bajasOP: bajasOP, empOP: empOP, usoOP: usoOP, dispOP: dispOP, pendEmp: pendEmp, lotesPT: lotesPT, stockPT: stockPT, asignarFEFO: asignarFEFO,
     siguienteCodigo: siguienteCodigo, prefijo: prefijo, genLoteMP: genLoteMP, genLotePT: genLotePT,
     limpiar: limpiar, preparar: preparar, validar: validar, asignar: asignar, dependencias: dependencias,
     puede: puede, accesoPlanta: accesoPlanta,
-    datosDemo: datosDemo, sembrarPlanta: sembrarPlanta, datosDe: datosDe, Engine: Engine
+    datosDemo: datosDemo, sembrarPlanta: sembrarPlanta, datosDe: datosDe, Engine: Engine,
+    EXT: EXT, ESQ: ESQ, VAL: VAL, PREF: PREF, limpiarCon: limpiarCon, unico: unico,
+    NIVELES: NIVELES, MODULOS: MODULOS, MOD_COLL: MOD_COLL, OCULTABLES: OCULTABLES, moduloDe: moduloDe, permisosDe: permisosDe, nivel: nivel, limpiarPermisos: limpiarPermisos, filtrarPrivados: filtrarPrivados,
+    version: function (D) { return VERS && D ? (VERS.get(D) || 0) : -1; }
   };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = TP;

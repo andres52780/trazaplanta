@@ -119,8 +119,11 @@ function ping(apertura) {
   if (!S.ses) return Promise.resolve();
   return llamar({ accion: 'ping', apertura: !!apertura, plantaId: S.plantaId || '' }).then(function (r) {
     if (r.ok) {
+      var prevPerm = JSON.stringify(S.ses.usuario.permisos || {});
       S.online = true; S.ses.usuario = r.data.usuario; S.ses.plantas = r.data.plantas; LS.set('tp.ses', S.ses);
+      var cambiaronPerm = JSON.stringify(S.ses.usuario.permisos || {}) !== prevPerm;
       if (S.plantaId && !S.ses.plantas.some(function (p) { return p.id === S.plantaId; })) { S.plantaId = null; S.D = null; elegirPlantaInicial(); }
+      else if (cambiaronPerm) { render(); if (S.plantaId) sincronizar(true); }
       if (S.ses.usuario.cambiarClave) pedirCambioClave(true);
       renderSide();
     } else if (r.code === 'SESION') sesionExpirada();
@@ -152,7 +155,12 @@ function elegirPlantaInicial() {
 // ---------- Sincronización (traer cambios)
 function idsPendientes(p) {
   var o = {};
-  S.outbox.forEach(function (op) { if (op.plantaId !== p) return; o[(op.rec && op.rec.id) || op.id] = 1; if (op.antesExtra) o[op.antesExtra.rec.id] = 1; });
+  S.outbox.forEach(function (op) {
+    if (op.plantaId !== p) return;
+    o[(op.rec && op.rec.id) || op.id] = 1;
+    if (op.antesExtra) o[op.antesExtra.rec.id] = 1;
+    (op.antesLista || []).forEach(function (x) { o[x.id] = 1; });
+  });
   return o;
 }
 function fusionar(D, coll, rec) {
@@ -161,14 +169,18 @@ function fusionar(D, coll, rec) {
   a.push(rec);
 }
 function sincronizar(completo) {
-  if (!S.ses || !S.plantaId || S.cargando) return Promise.resolve();
-  var p = S.plantaId; S.cargando = true; pintarEstado();
+  if (!S.ses || !S.plantaId) return Promise.resolve();
+  if (S.cargando && S.cargandoPlanta === S.plantaId && !completo) return Promise.resolve();
+  var p = S.plantaId, seq = (S._syncSeq = (S._syncSeq || 0) + 1);
+  S.cargando = true; S.cargandoPlanta = p; pintarEstado();
   return enviar().then(function () {
+    if (seq !== S._syncSeq || p !== S.plantaId) return null;
     return llamar({ accion: 'pull', plantaId: p, desde: completo ? 0 : S.desde });
   }).then(function (r) {
+    if (!r) return;
     if (!r.ok) { if (r.code === 'SESION') { sesionExpirada(); return; } toast(r.error, 'bad'); return; }
     S.online = true; S.ultimaSync = Date.now();
-    if (p !== S.plantaId) return;
+    if (seq !== S._syncSeq || p !== S.plantaId) return;
     var pend = idsPendientes(p), hubo = false;
     if (r.data.completo) {
       var D = vacio();
@@ -182,9 +194,12 @@ function sincronizar(completo) {
     TP.tocar(S.D);
     return guardarCache().then(function () { if (hubo) refrescarVista(); });
   }).catch(function (e) {
-    if (e instanceof ErrorRed) { S.online = false; if (completo && !S.D.insumos.length) toast(e.message, 'warn'); }
+    if (seq !== S._syncSeq || p !== S.plantaId) return;
+    if (e instanceof ErrorRed) { S.online = false; if (completo && S.D && !S.D.insumos.length) toast(e.message, 'warn'); }
     else console.error(e);
-  }).finally(function () { S.cargando = false; pintarEstado(); });
+  }).finally(function () {
+    if (seq === S._syncSeq) { S.cargando = false; S.cargandoPlanta = null; pintarEstado(); }
+  });
 }
 
 // ---------- Escritura (cola de envío)
@@ -200,8 +215,30 @@ function guardar(op) {
 }
 function aplicarOptimista(op, D, snap) {
   var me = S.ses ? S.ses.usuario.usuario : '';
+  var uObj = S.ses ? S.ses.usuario : { usuario: me, nombre: me, rol: 'usuario', permisos: {} };
+  if (TP.EXT && TP.EXT.ops && TP.EXT.ops[op.op]) {
+    if (snap) op.antesLista = [];
+    TP.EXT.ops[op.op]({
+      u: uObj, p: op.plantaId, D: D, coll: op.coll, req: op, planta: { id: op.plantaId },
+      ok: function (d) { return { ok: true, data: d }; },
+      fail: function (m) { return { ok: false, error: m }; },
+      iso: TP.ahora,
+      marca: function () { return Date.now(); },
+      nivel: function (m) { return TP.nivel(uObj, m); },
+      registrarActividad: function () {},
+      alertar: function () {},
+      guardarCambio: function (_p, D2, coll2, rec2) {
+        var prev2 = TP.porId(D2[coll2], rec2.id);
+        if (snap) op.antesLista.push({ coll: coll2, id: rec2.id, prev: prev2 ? TP.copia(prev2) : null });
+        rec2._pend = true;
+        fusionar(D2, coll2, rec2);
+      }
+    });
+    return;
+  }
   if (op.op === 'crear') {
     var r = TP.limpiar(op.coll, op.rec); r.id = op.rec.id;
+    if (TP.EXT && TP.EXT.privados && TP.EXT.privados[op.coll] && TP.nivel(uObj, 'costos') !== 'e') TP.EXT.privados[op.coll].quitar(r);
     TP.preparar(D, op.coll, r, null);
     r.codigo = ''; r.creadoPor = me; r.creado = new Date(op.t).toISOString(); r.anulado = false; r._pend = true;
     if (op._err) r._err = op._err;
@@ -223,7 +260,9 @@ function aplicarOptimista(op, D, snap) {
   if (snap) op.antes = TP.copia(prev);
   var marca = { _pend: true }; if (op._err) marca._err = op._err;
   if (op.op === 'editar') {
-    var n = TP.limpiar(op.coll, op.rec); TP.preparar(D, op.coll, n, prev);
+    var n = TP.limpiar(op.coll, op.rec);
+    if (TP.EXT && TP.EXT.privados && TP.EXT.privados[op.coll] && TP.nivel(uObj, 'costos') !== 'e') TP.EXT.privados[op.coll].conservar(n, prev);
+    TP.preparar(D, op.coll, n, prev);
     if (op.coll === 'recepciones' && !n.loteInterno) n.loteInterno = prev.loteInterno;
     fusionar(D, op.coll, Object.assign({}, prev, n, { id: prev.id, codigo: prev.codigo, mod: new Date().toISOString(), modPor: me, motivoMod: op.motivo }, marca));
   } else if (op.op === 'anular') {
@@ -235,7 +274,7 @@ function aplicarOptimista(op, D, snap) {
   } else if (op.op === 'reactivar') fusionar(D, op.coll, Object.assign({}, prev, { anulado: false }, marca));
   else if (op.op === 'estado') fusionar(D, op.coll, Object.assign({}, prev, { estado: op.estado, motivoEstado: op.motivo || '' }, marca));
 }
-function cuerpo(op) { return { accion: 'escribir', plantaId: op.plantaId, op: op.op, coll: op.coll, rec: op.rec, id: op.id, motivo: op.motivo, estado: op.estado }; }
+function cuerpo(op) { return { accion: 'escribir', plantaId: op.plantaId, op: op.op, coll: op.coll, rec: op.rec, id: op.id, motivo: op.motivo, estado: op.estado, entrada: op.entrada }; }
 function integrar(p, coll, rec) {
   if (p === S.plantaId && S.D) { fusionar(S.D, coll, rec); TP.tocar(S.D); return Promise.resolve(); }
   return KV.get(claveDatos(p)).then(function (c) { if (!c || !c.D) return; fusionar(c.D, coll, rec); return KV.set(claveDatos(p), c); });
@@ -243,7 +282,12 @@ function integrar(p, coll, rec) {
 function marcarError(op) {
   if (op.plantaId !== S.plantaId || !S.D) return;
   var r = TP.porId(S.D[op.coll], (op.rec && op.rec.id) || op.id);
-  if (r) { r._err = op._err; TP.tocar(S.D); }
+  if (r) r._err = op._err;
+  (op.antesLista || []).forEach(function (x) {
+    var r2 = TP.porId(S.D[x.coll], x.id);
+    if (r2) r2._err = op._err;
+  });
+  TP.tocar(S.D);
 }
 var enviadosLote = 0;
 function enviar() {
@@ -276,20 +320,42 @@ function enviar() {
 }
 function avisarExito(op, rec) {
   enviadosLote++;
-  if (op.op !== 'crear' || Date.now() - op.t > 60000) return;
+  if ((op.op !== 'crear' && op.op !== 'bajaMasiva') || Date.now() - op.t > 60000) return;
   if (enviadosLote > 2) return;
+  if (op.op === 'bajaMasiva') {
+    var nItems = op.entrada && Array.isArray(op.entrada.items) ? op.entrada.items.length : 1;
+    toast('Baja en lote guardada (' + nItems + ' ' + (nItems === 1 ? 'lote' : 'lotes') + ').', 'ok');
+    return;
+  }
   var n = TP.NOMBRES[op.coll][0], N = n.charAt(0).toUpperCase() + n.slice(1);
   var extra = op.coll === 'recepciones' ? ' · lote ' + rec.loteInterno : op.coll === 'producciones' ? ' · lote ' + rec.lote : '';
-  var fem = ['recepciones', 'producciones', 'recetas', 'bajas'].indexOf(op.coll) >= 0;
-  toast(N + ' ' + rec.codigo + (fem ? ' guardada' : ' guardado') + extra, 'ok');
+  var fem = ['recepciones', 'producciones', 'recetas', 'bajas', 'temperaturas', 'areas', 'condiciones', 'evalprov'].indexOf(op.coll) >= 0;
+  toast(N + ' ' + (rec.codigo || '') + (fem ? ' guardada' : ' guardado') + extra, 'ok');
 }
-function reintentar(cid) { S.outbox.forEach(function (o) { if (o.cid === cid) delete o._err; }); var r = opRegistro(cid); if (r) delete r._err; guardarOutbox().then(function () { render(); enviar(); }); }
-function opRegistro(cid) { var op = S.outbox.filter(function (o) { return o.cid === cid; })[0]; if (!op || op.plantaId !== S.plantaId || !S.D) return null; return TP.porId(S.D[op.coll], (op.rec && op.rec.id) || op.id); }
+function reintentar(cid) {
+  S.outbox.forEach(function (o) {
+    if (o.cid !== cid) return;
+    delete o._err;
+    if (o.plantaId === S.plantaId && S.D) (o.antesLista || []).forEach(function (x) { var rx = TP.porId(S.D[x.coll], x.id); if (rx) delete rx._err; });
+  });
+  var r = opRegistro(cid); if (r) delete r._err;
+  guardarOutbox().then(function () { render(); enviar(); });
+}
+function opRegistro(cid) {
+  var op = S.outbox.filter(function (o) { return o.cid === cid; })[0];
+  if (!op || op.plantaId !== S.plantaId || !S.D) return null;
+  return TP.porId(S.D[op.coll], (op.rec && op.rec.id) || op.id) || (op.antesLista && op.antesLista[0] ? TP.porId(S.D[op.antesLista[0].coll], op.antesLista[0].id) : null);
+}
 function descartar(cid) {
   var op = S.outbox.filter(function (o) { return o.cid === cid; })[0]; if (!op) return Promise.resolve();
   S.outbox = S.outbox.filter(function (o) { return o.cid !== cid; });
   if (op.plantaId === S.plantaId && S.D) {
-    if (op.op === 'crear') S.D[op.coll] = S.D[op.coll].filter(function (r) { return r.id !== op.rec.id; });
+    if (op.antesLista) {
+      op.antesLista.slice().reverse().forEach(function (x) {
+        if (x.prev) fusionar(S.D, x.coll, x.prev);
+        else S.D[x.coll] = S.D[x.coll].filter(function (r) { return r.id !== x.id; });
+      });
+    } else if (op.op === 'crear') S.D[op.coll] = S.D[op.coll].filter(function (r) { return r.id !== op.rec.id; });
     else if (op.antes) fusionar(S.D, op.coll, op.antes);
     if (op.antesExtra) fusionar(S.D, op.antesExtra.coll, op.antesExtra.rec);
     TP.tocar(S.D);

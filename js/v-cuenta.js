@@ -81,6 +81,18 @@ function guardarClave(b) {
    MI CUENTA
    --------------------------------------------------------------------- */
 function descOp(op) {
+  var esp = {
+    bajaMasiva: 'Baja en lote desde alertas',
+    conteo: 'Ajuste por conteo físico',
+    saldoInicial: 'Saldo inicial de inventario',
+    retirarUtilidad: 'Retiro o entrega de utilidades',
+    seguir: 'Seguimiento de recall / devolución',
+    costear: 'Costeo o venta de producción',
+    precio: 'Precio de venta de receta',
+    ajustar: 'Parámetros de costos',
+    horasOP: 'Horas y operarios de producción'
+  };
+  if (esp[op.op]) return esp[op.op] + (op.plantaId !== S.plantaId ? ' · ' + nombrePlanta(op.plantaId) : '');
   var n = TP.NOMBRES[op.coll] ? TP.NOMBRES[op.coll][0] : op.coll, verbo = { crear: 'Nuevo registro', editar: 'Corrección', anular: 'Anulación', reactivar: 'Reactivación', estado: 'Cambio de estado' }[op.op] || op.op;
   var r = op.rec || {}, det = r.nombre || r.loteProveedor || (r.lote ? 'lote ' + r.lote : '') || (op.estado ? op.estado : '');
   return verbo + ' de ' + n + (det ? ' · ' + det : '') + (op.plantaId !== S.plantaId ? ' · ' + nombrePlanta(op.plantaId) : '');
@@ -108,10 +120,13 @@ V.cuenta = {
 /* ---------------------------------------------------------------------
    GUÍA TÉCNICA
    --------------------------------------------------------------------- */
+var GUIA_EXTRA = window.GUIA_EXTRA || [];
 V.guia = {
   planta: false,
   shell: function () {
-    var S2 = [['g-que', 'Qué resuelve'], ['g-inst', 'Instalación'], ['g-niv', 'Niveles de usuario'], ['g-orden', 'Puesta en marcha'], ['g-cod', 'Codificación'], ['g-mod', 'Módulo por módulo'], ['g-ped', 'Pedidos'], ['g-cal', 'Criterios de calidad'], ['g-traz', 'Trazabilidad y simulacro'], ['g-inv', 'Inventario y bajas'], ['g-corr', 'Correcciones'], ['g-sin', 'Trabajo sin internet'], ['g-rut', 'Rutina diaria'], ['g-glos', 'Glosario']];
+    var S2 = [['g-que', 'Qué resuelve'], ['g-inst', 'Instalación'], ['g-niv', 'Niveles de usuario'], ['g-orden', 'Puesta en marcha'], ['g-cod', 'Codificación'], ['g-mod', 'Módulo por módulo'], ['g-ped', 'Pedidos'], ['g-cal', 'Criterios de calidad'], ['g-traz', 'Trazabilidad y simulacro'], ['g-inv', 'Inventario y bajas'], ['g-corr', 'Correcciones'], ['g-sin', 'Trabajo sin internet'], ['g-rut', 'Rutina diaria'], ['g-glos', 'Glosario']]
+      .concat(GUIA_EXTRA.filter(function (x) { return !x.mod || puedeVer(x.mod); }).map(function (x) { return [x.id, x.t]; }));
+    var extrasHtml = GUIA_EXTRA.filter(function (x) { return !x.mod || puedeVer(x.mod); }).map(function (x) { return x.html(); }).join('');
     return head('Ayuda', 'Guía técnica', 'Manual de uso para quien llena los registros y para quien lo va a enseñar.') + '<div class="guide"><nav class="toc" aria-label="Contenido">' + S2.map(function (x) { return '<a href="#' + x[0] + '" data-act="toc" data-k="' + x[0] + '">' + x[1] + '</a>'; }).join('') + '</nav><article class="gdoc">' +
       '<section id="g-que"><h2>Qué resuelve TrazaPlanta</h2><p>Conecta en una sola cadena cada insumo que entra a la planta con el producto que se fabricó y con el cliente que lo recibió. Con un lote en la mano usted responde en minutos tres preguntas: de qué proveedor vino, en qué lotes de producto se usó y a quién se despachó.</p><p>Las Buenas Prácticas de Manufactura (Resolución 2674 de 2013) piden registros documentados de recepción, proceso, control de calidad y distribución. TrazaPlanta organiza esos registros para que estén completos, enlazados entre sí y listos para una visita de inspección o un retiro de producto.</p><div class="note">El principio es <b>un paso atrás y un paso adelante</b>: saber quién le entregó cada insumo y a quién le entregó cada producto.</div></section>' +
       '<section id="g-inst"><h2>Instalación</h2><p>TrazaPlanta se instala desde un enlace, sin descargar archivos. Funciona igual en computador, celular y tableta.</p><ul><li><b>Computador:</b> abra el enlace en Chrome o Edge y pulse «Instalar TrazaPlanta» (o el icono de instalar en la barra de direcciones).</li><li><b>Celular Android:</b> abra el enlace en Chrome y pulse «Instalar TrazaPlanta» o, en el menú ⋮, «Instalar aplicación».</li><li><b>iPhone o iPad:</b> abra el enlace en Safari, toque Compartir y elija «Agregar a pantalla de inicio».</li></ul><p>Las actualizaciones llegan solas. Cuando haya una versión nueva verá un aviso con el botón «Actualizar».</p></section>' +
@@ -128,6 +143,7 @@ V.guia = {
       '<section id="g-sin"><h2>Trabajo sin internet</h2><p>Si se cae la conexión, siga registrando. Cada registro queda guardado en el equipo, se ve en las listas como «Enviando…» y se envía solo cuando vuelve internet. En «Mi cuenta» verá los pendientes. Si el servidor rechaza alguno (por ejemplo, porque otra persona ya usó ese lote), aparecerá el motivo para reintentarlo o descartarlo.</p></section>' +
       '<section id="g-rut"><h2>Rutina diaria</h2><ol><li>Al llegar un pedido de insumos: Recepción → registrar ingreso → rotular con el lote interno.</li><li>Antes de producir: Producción → nueva orden → confirmar lotes → registrar los PCC → unidades producidas.</li><li>Al empacar: Empaque → lote de producto → lotes de bolsa y caja → verificación.</li><li>Cuando un cliente pide: Pedidos → anotar pedido con fecha de entrega.</li><li>Al despachar: Despacho (o «Despachar» en el pedido) → lotes → condiciones del vehículo.</li><li>Al cerrar el día: revisar alertas del panel y registrar bajas.</li></ol></section>' +
       '<section id="g-glos"><h2>Glosario</h2>' + tabla([{ h: 'Término' }, { h: 'Significado' }], [['Lote', 'Cantidad elaborada o recibida bajo condiciones iguales, identificada con un mismo código.'], ['FEFO', 'Primero en vencer, primero en salir. El sistema siempre propone el lote con vencimiento más cercano.'], ['PCC', 'Punto crítico de control: etapa donde un control evita o elimina un peligro para la inocuidad.'], ['Tanda', 'Una preparación completa de la receta con las cantidades base.'], ['Rendimiento', 'Unidades reales frente a las teóricas, en porcentaje.'], ['Merma', 'Producto perdido en el proceso o en el almacenamiento.'], ['Conciliación', 'Balance de un lote: todo lo que entró debe estar usado, dado de baja o en bodega.'], ['Empaque primario / secundario', 'El primario toca el alimento (bolsa, bandeja). El secundario agrupa y protege (caja).']].map(function (x) { return { c: ['<b>' + x[0] + '</b>', x[1]] }; })) + '</section>' +
+      extrasHtml +
       '</article></div>';
   }
 };

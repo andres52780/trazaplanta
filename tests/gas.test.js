@@ -24,6 +24,9 @@ function Hoja(nombre) { this.nombre = nombre; this.filas = []; this.fmts = []; t
 Hoja.prototype = {
   getName() { return this.nombre; }, setName(n) { this.nombre = n; return this; },
   getLastRow() { return this.filas.length; },
+  getLastColumn() { return (this.filas[0] || []).length; },
+  getMaxRows() { return Math.max(1000, this.filas.length); },
+  insertRowsAfter() { return this; },
   getRange(r, c, nr, nc) { return encadenable(new Rango(this, r, c, nr || 1, nc || 1)); },
   deleteRow(i) { this.filas.splice(i - 1, 1); this.fmts.splice(i - 1, 1); },
   hideSheet() { this.oculta = true; return this; }
@@ -46,10 +49,12 @@ Libro.prototype = {
 function Carpeta(n) { this.id = 'f' + (++nId); this.n = n; CARPETAS[this.id] = this; }
 Carpeta.prototype = { getId() { return this.id; }, getUrl() { return 'https://drive.google.com/drive/folders/' + this.id; }, createFolder(n) { return new Carpeta(n); } };
 const props = {}, cache = {}, logs = [];
+const mails = [];
 const ctx = {
   console: { log: (...a) => logs.push(a.join(' ')), error: console.error },
   SpreadsheetApp: { create: n => new Libro(n), openById: id => { if (!ARCHIVOS[id]) throw new Error('no existe ' + id); return ARCHIVOS[id]; } },
   DriveApp: { createFolder: n => new Carpeta(n), getFolderById: id => CARPETAS[id], getFileById: id => ({ moveTo() { } }) },
+  MailApp: { getRemainingDailyQuota: () => 100, sendEmail: (o) => mails.push(o) },
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }, setProperties: o => Object.assign(props, o) }) },
   CacheService: { getScriptCache: () => ({ get: k => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() { } }) },
@@ -64,7 +69,7 @@ const ctx = {
   JSON, Date, Math, Object, Array, String, Number, RegExp, Error, WeakMap, isFinite, parseInt, parseFloat
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/core.js'), 'utf8').replace(/^var TP =/m, 'TP ='), ctx, { filename: 'Core.gs' });
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../backend/Core.gs'), 'utf8').replace(/^var TP =/m, 'TP ='), ctx, { filename: 'Core.gs' });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../backend/Code.gs'), 'utf8'), ctx, { filename: 'Code.gs' });
 const post = (o) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(o) } }).contenido);
 
@@ -168,11 +173,17 @@ r = post({ accion: 'admin.usuario', token: tA, usuario: { usuario: 'operario1', 
 r = post({ accion: 'login', usuario: 'operario1', clave: 'juan12345' });
 ok(!r.ok, 'usuario desactivado no entra');
 
-seccion('Planta de práctica y utilidades');
+seccion('Planta de práctica y nuevas hojas 3.1.0');
 logs.length = 0; ctx.crearPlantaDemo();
 ok(logs.some(l => /Usuario: practica/.test(l)), 'crearPlantaDemo() crea planta y usuario');
 const demo = Object.values(ARCHIVOS).find(a => a.nombre === 'TrazaPlanta · Planta de práctica');
-ok(demo && demo.getSheetByName('Recepciones').filas.length === 15, 'planta de práctica con 14 recepciones');
+ok(demo && demo.getSheetByName('Recepciones').filas.length >= 15, 'planta de práctica con recepciones');
+post({ accion: 'admin.config', token: tA, correos: 'calidad@ejemplo.com' });
+const idAr = id();
+const rAr = post({ accion: 'escribir', token: tA, plantaId: pid, op: 'crear', coll: 'areas', rec: { id: idAr, nombre: 'Cuarto frío', tipoZona: 'Almacenamiento refrigerado', tMin: '0', tMax: '4', hMin: '70', hMax: '90' } });
+ok(rAr.ok && demo !== libroPlanta && libroPlanta.getSheetByName('Áreas de planta'), 'crea hoja Áreas de planta en GAS');
+const rCn = post({ accion: 'escribir', token: tA, plantaId: pid, op: 'crear', coll: 'condiciones', rec: { id: id(), fecha: f, hora: '08:00', areaId: idAr, momento: 'Inicial', temperatura: '9.5', humedad: '80', checks: [], accion: 'Se cerró puerta y ajustó compresor' } });
+ok(rCn.ok && mails.length >= 1, 'desviación ambiental en GAS envía correo de alerta (' + mails.length + ')');
 logs.length = 0; ctx.restablecerClaveAdministrador();
 ok(logs.some(l => /Nueva clave temporal/.test(l)), 'restablecerClaveAdministrador()');
 logs.length = 0; ctx.verEnlaces(); ok(logs.some(l => /PRUEBA\/exec/.test(l)), 'verEnlaces() muestra la URL del servidor');

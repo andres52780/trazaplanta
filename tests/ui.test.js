@@ -4,7 +4,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 
 const RAIZ = path.dirname(__dirname);
-const JS = ['config.js', 'core.js', 'xlsx.js', 'demo-server.js', 'ui.js', 'api.js', 'v-maestros.js', 'v-operacion.js', 'v-control.js', 'v-admin.js', 'v-cuenta.js', 'app.js'];
+const JS = ['config.js', 'core.js', 'core-sanitario.js', 'core-calidad.js', 'core-costos.js', 'xlsx.js', 'demo-server.js', 'ui.js', 'api.js', 'v-maestros.js', 'v-operacion.js', 'v-control.js', 'v-importar.js', 'v-sanitario.js', 'v-calidad.js', 'v-costos.js', 'v-admin.js', 'v-cuenta.js', 'app.js'];
 
 function mkEl(id) {
   return {
@@ -61,7 +61,7 @@ ctx.S.D = db.datos[pid];
 ctx.TP.tocar(ctx.S.D);
 
 console.log('• Renderizado de todas las vistas');
-const vistas = ['inicio', 'insumos', 'proveedores', 'clientes', 'recetas', 'recepcion', 'produccion', 'empaque', 'despacho', 'pedidos', 'inventario', 'trazabilidad', 'guia', 'cuenta', 'maestro', 'usuarios'];
+const vistas = ['inicio', 'importar', 'insumos', 'proveedores', 'clientes', 'recetas', 'recepcion', 'produccion', 'empaque', 'despacho', 'pedidos', 'inventario', 'trazabilidad', 'condiciones', 'evaluaciones', 'temperaturas', 'vehiculos', 'recall', 'pqrs', 'costos', 'compras', 'gastos', 'personal', 'costolote', 'ventas', 'valinv', 'cierre', 'guia', 'cuenta', 'maestro', 'usuarios'];
 for (const v of vistas) {
   ctx.S.view = v;
   const h = ctx.V[v].shell();
@@ -94,6 +94,21 @@ ctx.verRct(ctx.S.D.recetas[0].id);
 ok(els.modal.innerHTML.includes('Ficha técnica'), 'modal ficha técnica de receta');
 ctx.verOP(ctx.S.D.producciones[0].id);
 ok(els.modal.innerHTML.includes('Orden'), 'modal detalle de orden de producción');
+for (const tab of ['dia', 'mes', 'areas']) {
+  ctx.S.view = 'condiciones'; ctx.F('condiciones').tab = tab;
+  ok(ctx.V.condiciones.table().includes('sel-all'), 'condiciones tab ' + tab + ' seleccionable');
+}
+for (const tab of ['dia', 'mes', 'equipos']) {
+  ctx.S.view = 'temperaturas'; ctx.F('temperaturas').tab = tab;
+  ok(ctx.V.temperaturas.table().includes('sel-all'), 'temperaturas tab ' + tab + ' seleccionable');
+}
+for (const tab of ['mp', 'ep', 'pt', 'kardex']) {
+  ctx.S.view = 'valinv'; ctx.F('valinv').tab = tab;
+  ok(typeof ctx.V.valinv.table() === 'string', 'valinv tab ' + tab);
+}
+ctx.S.view = 'inicio';
+const iniH = ctx.V.inicio.shell();
+ok(iniH.includes('bajarTodasAlertas') || (ctx._alertasBajaActuales && ctx._alertasBajaActuales.length === 0), 'panel alertas soporta baja masiva');
 
 console.log('\n' + (total - fallos) + ' de ' + total + ' pruebas correctas.');
 process.exit(fallos ? 1 : 0);

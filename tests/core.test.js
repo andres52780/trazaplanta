@@ -4,6 +4,9 @@
 const path = require('path');
 const crypto = require('crypto');
 global.TP = require(path.join(__dirname, '../js/core.js'));
+require(path.join(__dirname, '../js/core-sanitario.js'));
+require(path.join(__dirname, '../js/core-calidad.js'));
+require(path.join(__dirname, '../js/core-costos.js'));
 const { MemStore, sembrarDemo, DEMO_CLAVE } = require(path.join(__dirname, '../js/demo-server.js'));
 
 let fallos = 0, total = 0;
@@ -228,6 +231,17 @@ r = call({ accion: 'escribir', token: tCarlos, plantaId: pl1, op: 'crear', coll:
 ok(r.ok, 'registra baja por estandarización en semielaborado: ' + r.error);
 r = call({ accion: 'pull', token: tCarlos, plantaId: pl1 }); const D7 = r.data.colecciones; TP.tocar(D7);
 eq(TP.dispOP(D7, D7.producciones.find(x => x.id === idOPSalsa)), 6.5, 'saldo exacto tras baja por estandarización (8 - 1.5 = 6.5)');
+
+seccion('Baja masiva desde alertas (pérdidas asumidas por empresa)');
+const bMasId = TP.uid();
+const rBM = call({
+  accion: 'escribir', token: tCarlos, plantaId: pl1, op: 'bajaMasiva', coll: 'bajas', id: bMasId,
+  entrada: { fecha: TP.hoy(), motivo: 'Pérdida por descuido / operación (empresa)', responsable: 'Carlos', obs: 'Cierre de turno', items: [{ tipo: 'PT', refId: idOPSalsa, cantidad: 1.5, modo: 'parcial' }, { tipo: 'MP', refId: idRec, cantidad: 2, modo: 'parcial', motivo: 'Pérdida en proceso (empresa)' }] }
+});
+ok(rBM.ok && rBM.data.rec && rBM.data.extra.length === 1, 'baja masiva atómica de 2 lotes: ' + rBM.error);
+r = call({ accion: 'pull', token: tCarlos, plantaId: pl1 }); const D8 = r.data.colecciones; TP.tocar(D8);
+eq(TP.dispOP(D8, D8.producciones.find(x => x.id === idOPSalsa)), 5, 'saldo tras baja masiva (6.5 - 1.5 = 5)');
+eq(TP.dispLote(D8, D8.recepciones.find(x => x.id === idRec)), 3, 'saldo MP tras baja masiva en proceso (5 - 2 = 3)');
 
 console.log('\n' + (total - fallos) + ' de ' + total + ' pruebas correctas.');
 process.exit(fallos ? 1 : 0);

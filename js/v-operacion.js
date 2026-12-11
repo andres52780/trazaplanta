@@ -87,19 +87,35 @@ FORMS.recepciones = function (id) {
     fld('Factura o remisión', '<input id="rc_fac" value="' + esc(r.factura) + '">') +
     fld('Fecha de fabricación', '<input type="date" id="rc_ff" value="' + esc(r.fechaFab) + '">') +
     fld('Fecha de vencimiento', '<input type="date" id="rc_fv" value="' + esc(r.fechaVenc) + '">') +
-    fld('Temperatura al recibir (°C)', '<input type="number" step="0.1" inputmode="decimal" id="rc_temp" value="' + esc(r.temperatura) + '" placeholder="Refrigerados y congelados">') +
+    fld('Temperatura al recibir (°C)', '<input type="number" step="0.1" inputmode="decimal" id="rc_temp" data-inp="recTempCheck" value="' + esc(r.temperatura) + '" placeholder="Refrigerados y congelados"><small id="rc_temp_msg"></small>') +
     '</div><h3 class="sec">2. Inspección de calidad</h3><div id="rc_checks">' + (m ? checksHTML(TP.checksPara(m), 'rk', r.checks) : '<p class="muted">Seleccione el insumo para ver los criterios de inspección.</p>') + '</div>' +
-    '<h3 class="sec">3. Decisión</h3><div class="grid">' +
+    (puedeReg('costos') ? '<h3 class="sec">3. Costo de compra (privado)</h3><div class="grid">' +
+      fld('Costo unitario (por ' + esc(m ? m.unidad : 'unidad') + ')', '<input type="number" id="rc_cu" min="0" step="any" inputmode="decimal" value="' + esc(r.costoUnitario || '') + '" placeholder="0">') +
+      fld('IVA compra (%)', '<input type="number" id="rc_iva" min="0" max="100" step="any" value="' + esc(r.ivaPct || '') + '" placeholder="0">') +
+      '<label class="dt" style="align-self:end;padding-bottom:8px"><input type="checkbox" id="rc_sin"' + (r.sinCosto ? ' checked' : '') + '> Sin costo / muestra / bonificación</label></div>' : '') +
+    '<h3 class="sec">' + (puedeReg('costos') ? '4' : '3') + '. Decisión</h3><div class="grid">' +
     fld('Estado del lote', '<select id="rc_est">' + TP.ESTADOS_REC.map(function (e) { return opt(e, e, r.estado); }).join('') + '</select><small>Rechazado: queda registrado pero no entra al inventario.</small>', 'req') +
     fld('Recibido por', '<input id="rc_rec" value="' + esc(r.recibio) + '">') +
     fld('Observaciones y acciones tomadas', '<textarea id="rc_obs" rows="2">' + esc(r.obs) + '</textarea>', 'span2') + '</div>' + motivoHTML(prev) + '</form>',
     { footer: (prev ? '' : '<button class="btn" data-act="guardarRec" data-mas="1">Guardar y registrar otro</button>') + '<button class="btn pri" data-act="guardarRec" data-id="' + (id || '') + '">Guardar ingreso</button>' });
   CHG.ckCambio();
+  actualizarRangoTempRec(m);
 };
+function actualizarRangoTempRec(m) {
+  var msg = $('#rc_temp_msg'), el = $('#rc_temp'); if (!msg || !el) return;
+  m = m || INS($('#rc_ins').value);
+  if (!m || (!m.tempMin && !m.tempMax)) { msg.innerHTML = ''; el.style.borderColor = ''; return; }
+  var rng = (m.tempMin || '—') + ' a ' + (m.tempMax || '—') + ' °C', v = el.value.trim();
+  if (!v) { msg.innerHTML = 'Rango permitido: ' + esc(rng); el.style.borderColor = ''; return; }
+  var x = TP.num(v), okR = (!m.tempMin || x >= TP.num(m.tempMin)) && (!m.tempMax || x <= TP.num(m.tempMax));
+  el.style.borderColor = okR ? 'var(--ok)' : 'var(--bad)';
+  msg.innerHTML = okR ? '<span style="color:var(--ok)">Dentro de rango (' + esc(rng) + ')</span>' : '<span style="color:var(--bad);font-weight:600">¡Fuera de rango! (' + esc(rng) + ')</span>';
+}
 function guardarRec(b) {
   var prev = b.dataset.id ? REC(b.dataset.id) : null;
   var iid = $('#rc_ins').disabled && prev ? prev.insumoId : $('#rc_ins').value, m = INS(iid);
   var rec = { fecha: $('#rc_fecha').value, insumoId: iid, proveedorId: $('#rc_prv').value, loteProveedor: $('#rc_lp').value, loteInterno: $('#rc_li').value, cantidad: $('#rc_cant').value, factura: $('#rc_fac').value, fechaFab: $('#rc_ff').value, fechaVenc: $('#rc_fv').value, temperatura: $('#rc_temp').value, estado: $('#rc_est').value, recibio: $('#rc_rec').value, obs: $('#rc_obs').value, checks: m ? readChecks(TP.checksPara(m), 'rk', $('#fRec')) : [] };
+  if ($('#rc_cu')) { rec.sinCosto = $('#rc_sin').checked; rec.costoUnitario = rec.sinCosto ? 0 : $('#rc_cu').value; rec.ivaPct = $('#rc_iva').value; }
   if (!guardarRegistro('recepciones', rec, prev)) return;
   if (b.dataset.mas) { var f = rec.fecha; FORMS.recepciones(); $('#rc_fecha').value = f; } else closeModal();
 }
@@ -109,7 +125,8 @@ function verRec(id) {
   act(S.D.empaques).forEach(function (e) { e.lineas.forEach(function (l) { if (l.recepcionId === id) { var o = OPR(e.opId); usos.push([e.fecha, e, 'Empaque', o ? o.lote : '', num(l.cantidad) + num(l.danados)]); } }); });
   act(S.D.bajas).filter(function (b) { return b.tipo === 'MP' && b.refId === id; }).forEach(function (b) { usos.push([b.fecha, b, 'Baja: ' + b.motivo, '', num(b.cantidad)]); });
   openModal('Ingreso ' + (r.codigo || '(por asignar)'), '<div class="sumbar"><div><span>Insumo</span><b>' + esc(m ? m.nombre : '') + '</b></div><div><span>Lote interno</span><b class="mono">' + esc(r.loteInterno || 'por asignar') + '</b></div><div><span>Recibido</span><b>' + fmtN(r.cantidad) + ' ' + esc(u) + '</b></div><div><span>Disponible</span><b>' + fmtN(dispLote(r)) + ' ' + esc(u) + '</b></div><div><span>Estado</span><b>' + estPill(r.estado) + '</b></div></div>' +
-    '<div class="kvs"><div><span>Proveedor</span>' + esc(p ? p.nombre : '—') + '</div><div><span>Lote proveedor</span><span class="mono">' + esc(r.loteProveedor) + '</span></div><div><span>Fecha recepción</span>' + fmtD(r.fecha) + '</div><div><span>Factura</span>' + esc(r.factura || '—') + '</div><div><span>Fabricación</span>' + fmtD(r.fechaFab) + '</div><div><span>Vencimiento</span>' + vencPill(r.fechaVenc) + '</div><div><span>Temperatura</span>' + (r.temperatura !== '' && r.temperatura != null ? esc(r.temperatura) + ' °C' : '—') + '</div><div><span>Recibido por</span>' + esc(r.recibio || '—') + '</div></div>' +
+    '<div class="kvs"><div><span>Proveedor</span>' + esc(p ? p.nombre : '—') + '</div><div><span>Lote proveedor</span><span class="mono">' + esc(r.loteProveedor) + '</span></div><div><span>Fecha recepción</span>' + fmtD(r.fecha) + '</div><div><span>Factura</span>' + esc(r.factura || '—') + '</div><div><span>Fabricación</span>' + fmtD(r.fechaFab) + '</div><div><span>Vencimiento</span>' + vencPill(r.fechaVenc) + '</div><div><span>Temperatura</span>' + (r.temperatura !== '' && r.temperatura != null ? esc(r.temperatura) + ' °C' : '—') + '</div><div><span>Recibido por</span>' + esc(r.recibio || '—') + '</div>' +
+    (verCostos() ? '<div><span>Costo unitario</span>' + (r.sinCosto ? 'Sin costo' : num(r.costoUnitario) ? copU(r.costoUnitario) + (num(r.ivaPct) ? ' + IVA ' + fmtN(r.ivaPct) + '%' : '') : '—') + '</div><div><span>Valor total</span>' + (r.sinCosto ? cop(0) : num(r.costoUnitario) ? cop(num(r.costoUnitario) * num(r.cantidad)) : '—') + '</div>' : '') + '</div>' +
     '<h3 class="sec">Inspección de calidad</h3>' + ckTabla(r.checks) + (r.obs ? '<p><b>Observaciones:</b> ' + esc(r.obs) + '</p>' : '') +
     '<h3 class="sec">Movimientos del lote</h3>' + (usos.length ? tabla([{ h: 'Fecha' }, { h: 'Registro' }, { h: 'Uso' }, { h: 'Lote destino' }, { h: 'Cantidad', c: 'num' }], usos.map(function (x) { return { c: [fmtD(x[0]), cod(x[1]), esc(x[2]), '<span class="mono">' + esc(x[3]) + '</span>', fmtN(x[4]) + ' ' + esc(u)] }; })) : '<p class="muted">Este lote aún no tiene consumos.</p>') + infoRegistro(r),
     { wide: true, footer: (dispLote(r) > 0 && !r._pend && !r.anulado ? '<button class="btn" data-act="nuevaBaja" data-tipo="MP" data-id="' + r.id + '">Dar de baja</button>' : '') + (r.loteInterno ? '<button class="btn pri" data-act="rastrear" data-lot="' + esc(r.loteInterno) + '">Rastrear lote</button>' : '') });
@@ -137,7 +154,7 @@ V.produccion = {
       rows.map(function (o) {
         var r = RCT(o.recetaId), u = esc(unidadRct(r)), teo = r ? num(r.rendimiento) * num(o.tandas) : 0, rend = teo ? num(o.cantidadProducida) / teo * 100 : 0, disp = dispOP(o);
         var usoTotal = TP.n3(empOP(o.id) + usoOP(o.id));
-        return { id: o.id, cls: clsFila(o), c: [cod(o) + '<div class="sub">' + fmtD(o.fecha) + '</div>', '<b>' + esc(r ? r.nombre : '(eliminada)') + '</b>' + (r && TP.esRecetaMP(r) ? '<div class="sub">' + esc(TP.DESTINOS_LBL[TP.destinoReceta(r)]) + '</div>' : '') + marcas(o), lotTxt(o, 'lote'), fmtN(o.tandas), fmtN(o.cantidadProducida) + ' ' + u, teo ? pill(fmtN(rend) + ' %', rend >= 95 ? 'ok' : rend >= 85 ? 'warn' : 'bad') : '—', fmtN(usoTotal) + ' ' + u, fmtN(disp) + ' ' + u, vencPill(o.fechaVenc),
+        return { id: o.id, cls: clsFila(o), c: [cod(o) + '<div class="sub">' + fmtD(o.fecha) + '</div>', '<b>' + esc(r ? r.nombre : '(eliminada)') + '</b>' + (r && TP.esRecetaMP(r) ? '<div class="sub">' + esc(TP.DESTINOS_LBL[TP.destinoReceta(r)]) + '</div>' : '') + (o.liberado && o.liberado !== 'Liberado' ? '<div class="pills">' + estPill(o.liberado) + '</div>' : '') + marcas(o), lotTxt(o, 'lote'), fmtN(o.tandas), fmtN(o.cantidadProducida) + ' ' + u, teo ? pill(fmtN(rend) + ' %', rend >= 95 ? 'ok' : rend >= 85 ? 'warn' : 'bad') : '—', fmtN(usoTotal) + ' ' + u, fmtN(disp) + ' ' + u, vencPill(o.fechaVenc),
           '<button class="btn sm" data-act="verOP" data-id="' + o.id + '">Ver</button>' + (disp > 0 && !o._pend && !o.anulado ? '<button class="btn sm ghost" data-act="nuevaBaja" data-tipo="PT" data-id="' + o.id + '">Dar de baja</button>' : '') + (o.lote ? '<button class="btn sm ghost" data-act="rastrear" data-lot="' + esc(o.lote) + '">Rastrear</button>' : '') + accionAnular('producciones', o)] };
       }), { sel: true });
   }
@@ -166,14 +183,19 @@ function nuevaOP() {
     fld('Lote de producto / mezcla', '<input id="op_lote" class="mono" data-inp="manual" autocomplete="off"><small>Se asigna solo. Cámbielo solo si su empresa usa otro formato.</small>') +
     fld('Fecha de vencimiento', '<input type="date" id="op_venc" data-chg="manual">') +
     fld('Responsable', '<input id="op_resp" value="' + esc(yo().nombre) + '">') +
+    fld('Hora inicio', '<input type="time" id="op_hi">') +
+    fld('Hora fin', '<input type="time" id="op_hf">') +
+    fld('Operarios en proceso', '<input type="number" id="op_ops" min="1" step="1" value="1">') +
     '<div class="fld"><span>Producción teórica</span><output id="op_teo" class="out"></output></div></div>' +
     '<h3 class="sec">1. Ingredientes y lotes utilizados</h3><p class="hint">El lote propuesto es el que vence primero (FEFO). Incluye materias primas compradas y lotes de recetas semielaboradas. Si cambia el número de tandas, las cantidades se recalculan.</p>' +
     '<div class="tw"><table class="t tf"><thead><tr><th>Lote</th><th>Cantidad usada</th><th class="act"></th></tr></thead><tbody id="op_vacio"></tbody></table></div>' +
     '<h3 class="sec">2. Pasos del proceso</h3><div id="op_pasos"></div>' +
-    '<h3 class="sec">3. Resultado</h3><div class="grid">' +
+    '<h3 class="sec">3. Resultado y liberación de calidad</h3><div class="grid">' +
     fld('Cantidad producida (<span id="op_u1">und</span>)', '<input type="number" id="op_cant" min="0" step="any" inputmode="decimal">', 'req') +
     fld('Merma de proceso (<span id="op_u2">und</span>)', '<input type="number" id="op_merma" min="0" step="any" inputmode="decimal" value="0"><small>Producto defectuoso o descartado.</small>') +
-    fld('Observaciones', '<textarea id="op_obs" rows="2"></textarea>', 'span2') + '</div></form>',
+    fld('Estado de liberación', '<select id="op_lib">' + (TP.ESTADOS_LIB || ['Liberado', 'Retenido', 'Rechazado']).map(function (e) { return opt(e, e, 'Liberado'); }).join('') + '</select><small>Retenido o Rechazado bloquea el despacho y uso.</small>', 'req') +
+    fld('Observaciones de calidad', '<input id="op_obscal" placeholder="Opcional · hallazgos sensoriales, textura, pH…">', 'span2') +
+    fld('Observaciones generales', '<textarea id="op_obs" rows="2"></textarea>', 'span-all') + '</div></form>',
     { wide: true, footer: '<button class="btn pri" data-act="guardarOP">Registrar producción</button>' });
   CHG.opReceta();
 }
@@ -194,9 +216,9 @@ function guardarOP() {
     return INS(i.insumoId) && !consumos.some(function (c) { return c.insumoId === i.insumoId; });
   }).map(function (i) { return i.recetaId ? nomRct(i.recetaId) : nomIns(i.insumoId); });
   var lt = $('#op_lote');
-  var rec = { fecha: $('#op_fecha').value, recetaId: r.id, tandas: $('#op_tandas').value, lote: lt.dataset.manual ? lt.value : '', fechaVenc: $('#op_venc').value, responsable: $('#op_resp').value, consumos: consumos,
-    pasos: $$('#op_pasos .step').map(function (s, i) { var p = r.pasos[i]; return { texto: p.texto, parametro: p.parametro, pcc: p.pcc, valor: $('.sv', s).value, cumple: $('.sc', s).checked }; }),
-    cantidadProducida: $('#op_cant').value, merma: $('#op_merma').value, obs: $('#op_obs').value };
+  var rec = { fecha: $('#op_fecha').value, recetaId: r.id, tandas: $('#op_tandas').value, lote: lt.dataset.manual ? lt.value : '', fechaVenc: $('#op_venc').value, responsable: $('#op_resp').value, horaInicio: $('#op_hi').value, horaFin: $('#op_hf').value, operarios: $('#op_ops').value, consumos: consumos,
+    pasos: $$('#op_pasos .step').map(function (s, i) { var p = r.pasos[i]; return { texto: p.texto, parametro: p.parametro, requisito: p.requisito || '', tipoControl: p.tipoControl || '', pcc: p.pcc, valor: $('.sv', s).value, cumple: $('.sc', s).checked }; }),
+    cantidadProducida: $('#op_cant').value, merma: $('#op_merma').value, liberado: $('#op_lib').value, obsCalidad: $('#op_obscal').value, obs: $('#op_obs').value };
   if (guardarRegistro('producciones', rec, null)) { closeModal(); if (faltan.length) toast('Se registró sin: ' + faltan.join(', ') + '.', 'warn'); }
 }
 function verOP(id) {
@@ -204,8 +226,11 @@ function verOP(id) {
   var ems = act(S.D.empaques).filter(function (e) { return e.opId === id; }), des = [], usosOP = [];
   act(S.D.despachos).forEach(function (d) { d.items.forEach(function (i) { if (i.opId === id) des.push({ d: d, i: i }); }); });
   act(S.D.producciones).forEach(function (ox) { (ox.consumos || []).forEach(function (c) { if (c.opOrigenId === id) usosOP.push({ o: ox, c: c }); }); });
-  openModal('Orden ' + (o.codigo || '(por asignar)'), '<div class="sumbar"><div><span>Producto</span><b>' + esc(r ? r.nombre : '') + '</b></div><div><span>Lote</span><b class="mono">' + esc(o.lote || 'por asignar') + '</b></div><div><span>Producido</span><b>' + fmtN(o.cantidadProducida) + ' ' + u + '</b></div><div><span>Rendimiento</span><b>' + (teo ? fmtN(num(o.cantidadProducida) / teo * 100) + ' %' : '—') + '</b></div><div><span>Disponible</span><b>' + fmtN(disp) + ' ' + u + '</b></div></div>' +
-    '<div class="kvs"><div><span>Fecha</span>' + fmtD(o.fecha) + '</div><div><span>Vence</span>' + vencPill(o.fechaVenc) + '</div><div><span>Tandas</span>' + fmtN(o.tandas) + ' (teórico ' + fmtN(teo) + ' ' + u + ')</div><div><span>Merma de proceso</span>' + fmtN(o.merma) + ' ' + u + '</div><div><span>Responsable</span>' + esc(o.responsable || '—') + '</div></div>' +
+  var co = verCostos() && TP.COST && TP.COST.op ? TP.COST.op(S.D, id) : null;
+  openModal('Orden ' + (o.codigo || '(por asignar)'), '<div class="sumbar"><div><span>Producto</span><b>' + esc(r ? r.nombre : '') + '</b></div><div><span>Lote</span><b class="mono">' + esc(o.lote || 'por asignar') + '</b></div><div><span>Producido</span><b>' + fmtN(o.cantidadProducida) + ' ' + u + '</b></div><div><span>Liberación</span><b>' + estPill(o.liberado || 'Liberado') + '</b></div><div><span>Disponible</span><b>' + fmtN(disp) + ' ' + u + '</b></div></div>' +
+    '<div class="kvs"><div><span>Fecha</span>' + fmtD(o.fecha) + '</div><div><span>Vence</span>' + vencPill(o.fechaVenc) + '</div><div><span>Tandas</span>' + fmtN(o.tandas) + ' (teórico ' + fmtN(teo) + ' ' + u + ' · rend. ' + (teo ? fmtN(num(o.cantidadProducida) / teo * 100) + ' %' : '—') + ')</div><div><span>Merma de proceso</span>' + fmtN(o.merma) + ' ' + u + '</div><div><span>Horario / operarios</span>' + (o.horaInicio || o.horaFin ? esc(o.horaInicio || '—') + ' a ' + esc(o.horaFin || '—') : '—') + (num(o.operarios) ? ' · ' + fmtN(o.operarios) + ' operarios' : '') + '</div><div><span>Responsable</span>' + esc(o.responsable || '—') + '</div></div>' +
+    (o.obsCalidad ? '<p class="hint"><b>Calidad:</b> ' + esc(o.obsCalidad) + '</p>' : '') +
+    (co ? '<div class="sumbar" style="margin-top:10px"><div><span>Costo MP + emp.</span><b>' + cop(co.mp + co.ep) + '</b></div><div><span>MOD + CIF</span><b>' + cop(co.mo + co.cif) + '</b></div><div><span>Costo total lote</span><b>' + cop(co.total) + '</b></div><div><span>Costo unitario</span><b>' + copU(co.unit) + '</b></div></div>' : '') +
     '<h3 class="sec">Ingredientes y lotes</h3>' + tabla([{ h: 'Ingrediente' }, { h: 'Lote interno / origen' }, { h: 'Lote proveedor' }, { h: 'Proveedor / origen' }, { h: 'Cantidad', c: 'num' }], o.consumos.map(function (c) {
       if (c.recetaId) {
         var sub = RCT(c.recetaId), opO = OPR(c.opOrigenId);
@@ -214,7 +239,7 @@ function verOP(id) {
       var m = INS(c.insumoId), rc = REC(c.recepcionId), p = rc ? PRV(rc.proveedorId) : null;
       return { c: [esc(m ? m.nombre : ''), '<span class="mono">' + esc(rc ? rc.loteInterno : '') + '</span>', '<span class="mono">' + esc(rc ? rc.loteProveedor : '') + '</span>', esc(p ? p.nombre : ''), fmtN(c.cantidad) + ' ' + esc(m ? m.unidad : '')] };
     })) +
-    '<h3 class="sec">Registro del proceso</h3>' + (o.pasos.length ? tabla([{ h: '#' }, { h: 'Paso' }, { h: 'Parámetro' }, { h: 'Valor registrado' }, { h: 'Resultado' }], o.pasos.map(function (p, i) { return { c: [i + 1, esc(p.texto) + ' ' + (p.pcc ? pill('PCC', 'bad') : ''), esc(p.parametro || '—'), esc(p.valor || '—'), p.cumple ? pill('Cumple', 'ok') : pill('No cumple', 'bad')] }; })) : '<p class="muted">Sin pasos.</p>') +
+    '<h3 class="sec">Registro del proceso</h3>' + (o.pasos.length ? tabla([{ h: '#' }, { h: 'Paso' }, { h: 'Parámetro / requisito' }, { h: 'Valor registrado' }, { h: 'Resultado' }], o.pasos.map(function (p, i) { return { c: [i + 1, esc(p.texto) + ' ' + (p.pcc ? pill('PCC', 'bad') : '') + (p.tipoControl ? ' ' + pill(p.tipoControl, '') : ''), esc([p.parametro, p.requisito].filter(Boolean).join(' · ') || '—'), esc(p.valor || '—'), p.cumple ? pill('Cumple', 'ok') : pill('No cumple', 'bad')] }; })) : '<p class="muted">Sin pasos.</p>') +
     (usosOP.length ? '<h3 class="sec">Usado como materia prima en</h3>' + tabla([{ h: 'Orden' }, { h: 'Fecha' }, { h: 'Producto destino' }, { h: 'Lote destino' }, { h: 'Cantidad usada', c: 'num' }], usosOP.map(function (x) { return { c: [cod(x.o), fmtD(x.o.fecha), esc(nomRct(x.o.recetaId)), '<span class="mono">' + esc(x.o.lote) + '</span>', fmtN(x.c.cantidad) + ' ' + u] }; })) : '') +
     '<h3 class="sec">Empaque</h3>' + (ems.length ? ems.map(function (e) { return '<p>' + cod(e) + ' ' + fmtD(e.fecha) + ' · ' + fmtN(e.unidades) + ' ' + u + ' · ' + e.lineas.map(function (l) { var rc = REC(l.recepcionId); return esc(nomIns(l.insumoId)) + ' × ' + fmtN(l.cantidad) + ' (lote ' + esc(rc ? rc.loteInterno : '') + ')'; }).join('; ') + '</p>'; }).join('') : '<p class="muted">Pendiente por empacar: ' + fmtN(pendEmp(o)) + ' ' + u + '.</p>') +
     '<h3 class="sec">Despachos</h3>' + (des.length ? tabla([{ h: 'Despacho' }, { h: 'Fecha' }, { h: 'Cliente' }, { h: 'Cantidad', c: 'num' }], des.map(function (x) { return { c: [cod(x.d), fmtD(x.d.fecha), esc(nomCli(x.d.clienteId)), fmtN(x.i.cantidad) + ' ' + u] }; })) : '<p class="muted">Sin despachos.</p>') +
@@ -309,9 +334,10 @@ V.despacho = {
   }
 };
 function grupoPT(rid, cant) {
-  var rs = act(S.D.recetas).filter(function (r) { return TP.esRecetaPT(r) || r.id === rid; }).sort(alfa);
+  var rs = act(S.D.recetas).filter(function (r) { return TP.esRecetaPT(r) || r.id === rid; }).sort(alfa), r0 = rid ? RCT(rid) : null;
   return '<tbody class="grp" data-rct="' + (rid || '') + '"><tr class="gh"><td colspan="3"><div class="ghx"><select class="pr" data-chg="desProd" aria-label="Producto"><option value="">Seleccione producto…</option>' + rs.map(function (r) { return opt(r.id, r.nombre + ' · disp. ' + fmtN(stockPT(r.id)) + ' ' + unidadRct(r), rid); }).join('') + '</select>' +
     '<label>Cantidad <input type="number" class="cant" min="0" step="1" inputmode="numeric" value="' + (cant || '') + '" data-inp="desCant"></label>' +
+    (puedeReg('costos') ? '<label>Precio u. <input type="number" class="pv" min="0" step="any" value="' + esc(r0 && r0.precioVenta ? r0.precioVenta : '') + '" style="max-width:98px" placeholder="0"></label><label>IVA % <input type="number" class="pi" min="0" max="100" step="any" value="' + esc(r0 && r0.ivaVenta ? r0.ivaVenta : '') + '" style="max-width:68px" placeholder="0"></label>' : '') +
     '<button type="button" class="btn sm" data-act="otroLotePT">Agregar otro lote</button><button type="button" class="btn sm ghost danger" data-act="quitarGrupo">Quitar producto</button></div></td></tr>' +
     lineasPT(rid, cant || 0) + '</tbody>';
 }
@@ -324,7 +350,8 @@ function nuevoDES(pre) {
   openModal(pd ? 'Despachar pedido ' + (pd.codigo || '') : 'Nuevo despacho', '<form id="fDES" onsubmit="return false" data-pedido="' + esc(pre.pedidoId || '') + '"><div class="grid">' +
     fld('Fecha', '<input type="date" id="ds_fecha" value="' + TP.hoy() + '">', 'req') +
     fld('Cliente', '<select id="ds_cli" data-chg="desCli"' + (pd ? ' disabled' : '') + '>' + listaOptions(S.D.clientes, pre.clienteId || '', 'Seleccione cliente…', function (c) { return c.nombre + (c.codigo ? ' · ' + c.codigo : ''); }) + '</select>', 'span2 req') +
-    fld('Remisión o factura', '<input id="ds_rem">') + '</div><div id="ds_hab"></div>' +
+    fld('Remisión', '<input id="ds_rem">') +
+    (puedeReg('costos') ? fld('Tipo de salida', '<select id="ds_tsal">' + (TP.COST ? TP.COST.TIPOS_SALIDA : ['Venta']).map(function (t) { return opt(t, t, 'Venta'); }).join('') + '</select>') + fld('Factura de venta', '<input id="ds_fac" placeholder="Ej.: FV-1024">') : '') + '</div><div id="ds_hab"></div>' +
     '<div class="split2" style="margin-top:6px"><div style="min-width:0"><h3 class="sec">1. Productos despachados</h3><div class="tw"><table class="t tf" id="ds_tabla"><thead><tr><th>Lote</th><th>Cantidad (und)</th><th class="act"></th></tr></thead></table></div><button type="button" class="btn sm addrow" data-act="desAgregar">Agregar producto</button></div>' +
     '<aside class="stockbox"><h4>Disponible hoy</h4>' + stockTabla() + '</aside></div>' +
     '<h3 class="sec">2. Transporte y condiciones</h3><div class="grid">' + fld('Placa del vehículo', '<input id="ds_placa" class="mono" autocomplete="off">') + fld('Conductor', '<input id="ds_cond">') + fld('Temperatura del producto o vehículo (°C)', '<input id="ds_temp" type="number" step="0.1" inputmode="decimal">') + fld('Responsable del despacho', '<input id="ds_resp" value="' + esc(yo().nombre) + '">') + '</div>' +
@@ -342,13 +369,25 @@ function cargarHabitual() {
 }
 function guardarDES() {
   var items = [];
-  $$('#ds_tabla tbody.grp').forEach(function (tb) { $$('tr.ln', tb).forEach(function (tr) { var q = num($('.q', tr).value); if (q > 0) items.push({ opId: $('.lot', tr).value, cantidad: q }); }); });
+  $$('#ds_tabla tbody.grp').forEach(function (tb) {
+    var pv = $('.pv', tb) ? $('.pv', tb).value : '', pi = $('.pi', tb) ? $('.pi', tb).value : '';
+    $$('tr.ln', tb).forEach(function (tr) {
+      var q = num($('.q', tr).value);
+      if (q > 0) {
+        var it = { opId: $('.lot', tr).value, cantidad: q };
+        if ($('#ds_tsal')) { it.precio = pv; it.iva = pi; }
+        items.push(it);
+      }
+    });
+  });
   var rec = { fecha: $('#ds_fecha').value, clienteId: $('#ds_cli').value, pedidoId: $('#fDES').dataset.pedido || '', remision: $('#ds_rem').value, items: items, placa: $('#ds_placa').value, conductor: $('#ds_cond').value, temperatura: $('#ds_temp').value, responsable: $('#ds_resp').value, checks: readChecks(TP.CK_DES, 'dk', $('#fDES')), obs: $('#ds_obs').value };
+  if ($('#ds_tsal')) { rec.tipoSalida = $('#ds_tsal').value; rec.facturaVenta = $('#ds_fac').value; }
   if (guardarRegistro('despachos', rec, null)) closeModal();
 }
 function verDES(id) {
   var d = TP.porId(S.D.despachos, id), c = CLI(d.clienteId), pd = d.pedidoId ? PED(d.pedidoId) : null;
-  openModal('Despacho ' + (d.codigo || '(por asignar)'), '<div class="sumbar"><div><span>Cliente</span><b>' + esc(c ? c.nombre : '') + '</b></div><div><span>Fecha</span><b>' + fmtD(d.fecha) + '</b></div><div><span>Remisión</span><b>' + esc(d.remision || '—') + '</b></div><div><span>Unidades</span><b>' + fmtN(d.items.reduce(function (s, i) { return s + num(i.cantidad); }, 0)) + '</b></div>' + (pd ? '<div><span>Pedido</span><b>' + esc(pd.codigo || '') + '</b></div>' : '') + '</div>' +
+  var vtTotal = verCostos() && TP.COST ? TP.COST.salidas(S.D).filter(function (s) { return s.d.id === id; }).reduce(function (sum, s) { return sum + s.total; }, 0) : 0;
+  openModal('Despacho ' + (d.codigo || '(por asignar)'), '<div class="sumbar"><div><span>Cliente</span><b>' + esc(c ? c.nombre : '') + '</b></div><div><span>Fecha</span><b>' + fmtD(d.fecha) + '</b></div><div><span>Remisión' + (d.facturaVenta ? ' / factura' : '') + '</span><b>' + esc([d.remision, d.facturaVenta].filter(Boolean).join(' · ') || '—') + '</b></div><div><span>Unidades</span><b>' + fmtN(d.items.reduce(function (s, i) { return s + num(i.cantidad); }, 0)) + '</b></div>' + (vtTotal ? '<div><span>Total venta</span><b>' + cop(vtTotal) + '</b></div>' : (pd ? '<div><span>Pedido</span><b>' + esc(pd.codigo || '') + '</b></div>' : '')) + '</div>' +
     tabla([{ h: 'Producto' }, { h: 'Lote' }, { h: 'Producción' }, { h: 'Vence' }, { h: 'Unidades', c: 'num' }], d.items.map(function (i) { var o = OPR(i.opId); return { c: [esc(o ? nomRct(o.recetaId) : ''), '<span class="mono">' + esc(o ? o.lote : '') + '</span>', fmtD(o ? o.fecha : ''), fmtD(o ? o.fechaVenc : ''), fmtN(i.cantidad)] }; })) +
     '<h3 class="sec">Transporte</h3><div class="kvs"><div><span>Placa</span>' + esc(d.placa || '—') + '</div><div><span>Conductor</span>' + esc(d.conductor || '—') + '</div><div><span>Temperatura</span>' + (d.temperatura !== '' && d.temperatura != null ? esc(d.temperatura) + ' °C' : '—') + '</div><div><span>Responsable</span>' + esc(d.responsable || '—') + '</div></div>' +
     '<div style="margin-top:12px">' + ckTabla(d.checks) + '</div>' + (d.obs ? '<p><b>Observaciones:</b> ' + esc(d.obs) + '</p>' : '') + infoRegistro(d), { wide: true });

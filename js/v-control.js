@@ -17,18 +17,23 @@ V.inicio = {
       var m = INS(r.insumoId), u = m ? m.unidad : '', n = m ? m.nombre : 'Insumo', dl = dispLote(r);
       if (r.fechaVenc) {
         var d = TP.difDias(hoy, r.fechaVenc);
-        if (d < 0) A.push({ k: 'bad', p: 'Vencido', t: n + ' · lote ' + r.loteInterno, s: 'Venció el ' + fmtD(r.fechaVenc) + ' y aún tiene ' + fmtN(dl) + ' ' + u + '. Registre la baja.', lot: r.loteInterno, bajaTipo: 'MP', bajaId: r.id, bajaMot: 'Vencimiento', bajaCant: dl });
-        else if (d <= 15) A.push({ k: 'warn', p: 'Vence en ' + d + ' d', t: n + ' · lote ' + r.loteInterno, s: 'Disponible ' + fmtN(dl) + ' ' + u + '. Úselo primero.', lot: r.loteInterno, bajaTipo: 'MP', bajaId: r.id, bajaMot: 'Vencimiento' });
+        if (d < 0) A.push({ k: 'bad', p: 'Vencido', t: n + ' · lote ' + r.loteInterno, s: 'Venció el ' + fmtD(r.fechaVenc) + ' y aún tiene ' + fmtN(dl) + ' ' + u + '. Registre la baja.', lot: r.loteInterno, bajaTipo: 'MP', bajaId: r.id, bajaMot: 'Vencimiento', bajaCant: dl, vencido: true });
+        else if (d <= 15) A.push({ k: 'warn', p: 'Vence en ' + d + ' d', t: n + ' · lote ' + r.loteInterno, s: 'Disponible ' + fmtN(dl) + ' ' + u + '. Úselo primero.', lot: r.loteInterno, bajaTipo: 'MP', bajaId: r.id, bajaMot: 'Vencimiento', bajaCant: dl });
       }
-      if (r.estado === 'Condicionado') A.push({ k: 'warn', p: 'Condicionado', t: n + ' · lote ' + r.loteInterno, s: 'Aceptado con observaciones. Revise antes de usar.', lot: r.loteInterno, bajaTipo: 'MP', bajaId: r.id, bajaMot: 'Contaminación o no conformidad' });
+      if (r.estado === 'Condicionado') A.push({ k: 'warn', p: 'Condicionado', t: n + ' · lote ' + r.loteInterno, s: 'Aceptado con observaciones. Revise antes de usar.', lot: r.loteInterno, bajaTipo: 'MP', bajaId: r.id, bajaMot: 'Contaminación o no conformidad', bajaCant: dl });
     });
     act(D.insumos).forEach(function (m) { if (num(m.stockMin) > 0) { var s = stockIns(m.id); if (s < num(m.stockMin)) A.push({ k: s <= 0 ? 'bad' : 'warn', p: s <= 0 ? 'Agotado' : 'Bajo mínimo', t: m.nombre, s: 'Disponible ' + fmtN(s) + ' ' + m.unidad + ' · mínimo ' + fmtN(m.stockMin) + ' ' + m.unidad, v: 'inventario', insId: s > 0 ? m.id : '' }); } });
     act(D.producciones).forEach(function (o) {
       var d = dispOP(o), rc = RCT(o.recetaId), n = nomRct(o.recetaId), u = unidadRct(rc);
-      if (d > 0 && o.fechaVenc) { var dd = TP.difDias(hoy, o.fechaVenc); if (dd < 0) A.push({ k: 'bad', p: 'Producto vencido', t: n + ' · lote ' + o.lote, s: fmtN(d) + ' ' + u + ' vencidas en bodega.', lot: o.lote, bajaTipo: 'PT', bajaId: o.id, bajaMot: 'Vencimiento', bajaCant: d }); else if (dd <= 5) A.push({ k: 'warn', p: 'Vence en ' + dd + ' d', t: n + ' · lote ' + o.lote, s: fmtN(d) + ' ' + u + ' por despachar o usar.', lot: o.lote, bajaTipo: 'PT', bajaId: o.id, bajaMot: 'Vencimiento' }); }
+      if (d > 0 && o.fechaVenc) { var dd = TP.difDias(hoy, o.fechaVenc); if (dd < 0) A.push({ k: 'bad', p: 'Producto vencido', t: n + ' · lote ' + o.lote, s: fmtN(d) + ' ' + u + ' vencidas en bodega.', lot: o.lote, bajaTipo: 'PT', bajaId: o.id, bajaMot: 'Vencimiento', bajaCant: d, vencido: true }); else if (dd <= 5) A.push({ k: 'warn', p: 'Vence en ' + dd + ' d', t: n + ' · lote ' + o.lote, s: fmtN(d) + ' ' + u + ' por despachar o usar.', lot: o.lote, bajaTipo: 'PT', bajaId: o.id, bajaMot: 'Vencimiento', bajaCant: d }); }
+      if (o.liberado === 'Retenido' && d > 0) A.push({ k: 'warn', p: 'Lote retenido', t: n + ' · lote ' + (o.lote || 'sin lote'), s: esc(o.obsCalidad || 'Retenido por control de calidad.'), lot: o.lote, v: 'produccion', bajaTipo: 'PT', bajaId: o.id, bajaMot: 'Contaminación o no conformidad', bajaCant: d });
       var pe = pendEmp(o); if (pe > 0) A.push({ k: 'info', p: 'Por empacar', t: n + ' · lote ' + (o.lote || 'por asignar'), s: fmtN(pe) + ' ' + u + ' pendientes de empaque.', v: 'empaque' });
     });
+    if (window.ALERTAS_EXTRA) window.ALERTAS_EXTRA.forEach(function (fn) { try { A = A.concat(fn(D, hoy) || []); } catch (e) { /* noop */ } });
     var orden = { bad: 0, warn: 1, info: 2 }; A.sort(function (a, b) { return orden[a.k] - orden[b.k]; });
+    window._alertasBajaActuales = A.filter(function (a) { return !!a.bajaId; });
+    var nBaj = window._alertasBajaActuales.length;
+    var verTodas = !!S._verTodasAlertas, limA = verTodas ? A.length : 18;
     var urg = pedidosPendientes().sort(function (a, b) { return String(a.fechaEntrega).localeCompare(String(b.fechaEntrega)); }).slice(0, 6);
     var ptDisp = act(D.producciones).reduce(function (s, o) { return s + dispOP(o); }, 0);
     var actv = [];
@@ -39,24 +44,210 @@ V.inicio = {
     actv.sort(function (a, b) { return String(b.f).localeCompare(String(a.f)) || String(b.c || '').localeCompare(String(a.c || '')); });
     var FL = [['recepcion', 'REC', 'Recepción', act(D.recepciones).length + ' ingresos'], ['inventario', 'INV', 'Bodega de insumos', lotes.length + ' lotes con existencia'], ['produccion', 'OP', 'Producción', act(D.producciones).length + ' órdenes'], ['empaque', 'EMQ', 'Empaque', act(D.empaques).length + ' registros'], ['inventario', 'PT', 'Producto terminado', fmtN(ptDisp) + ' disponibles'], ['despacho', 'DES', 'Despacho', act(D.despachos).length + ' despachos'], ['trazabilidad', 'TRZ', 'Trazabilidad', 'Rastrear un lote']];
     var opMes = act(D.producciones).filter(function (o) { return String(o.fecha).indexOf(mes) === 0; }), dsMes = act(D.despachos).filter(function (d) { return String(d.fecha).indexOf(mes) === 0; });
-    return head('Panel de la planta', esc(nombrePlanta()), 'Resumen del ' + fmtD(hoy) + '. Siga el flujo del proceso de izquierda a derecha.', '<button class="btn" data-act="nuevaBaja">Dar de baja / Merma</button><button class="btn" data-act="nuevo" data-coll="recepciones">Registrar ingreso</button><button class="btn" data-act="nuevaOP">Nueva producción</button><button class="btn pri" data-act="nuevoDES">Nuevo despacho</button>') +
+    var extrasPanel = (window.PANEL_EXTRA || []).map(function (fn) { try { return fn(D, hoy) || ''; } catch (e) { return ''; } }).join('');
+    return head('Panel de la planta', esc(nombrePlanta()), 'Resumen del ' + fmtD(hoy) + '. Siga el flujo del proceso de izquierda a derecha.', '<button class="btn" data-act="ir" data-v="importar">Importar Excel</button><button class="btn" data-act="nuevaBaja">Dar de baja / Merma</button><button class="btn" data-act="nuevo" data-coll="recepciones">Registrar ingreso</button><button class="btn" data-act="nuevaOP">Nueva producción</button><button class="btn pri" data-act="nuevoDES">Nuevo despacho</button>') +
       '<div class="flow-w"><div class="flow">' + FL.map(function (x) { return '<button data-act="ir" data-v="' + x[0] + '"' + (x[1] === 'PT' ? ' data-t="pt"' : '') + '><span class="tag">' + x[1] + '</span><b>' + x[2] + '</b><em>' + x[3] + '</em></button>'; }).join('') + '</div></div>' +
       '<div class="kpis"><div class="kpi"><span>Insumos en catálogo</span><b>' + act(D.insumos).length + '</b><small>' + act(D.insumos).filter(TP.esEmpaque).length + ' son empaques</small></div>' +
       '<div class="kpi"><span>Lotes de insumo activos</span><b>' + lotes.length + '</b><small>con existencia en bodega</small></div>' +
       '<div class="kpi"><span>Producción del mes</span><b>' + fmtN(opMes.reduce(function (s, o) { return s + num(o.cantidadProducida); }, 0)) + '</b><small>und/kg en ' + opMes.length + ' órdenes</small></div>' +
       '<div class="kpi"><span>Despachado en el mes</span><b>' + fmtN(dsMes.reduce(function (s, d) { return s + d.items.reduce(function (x, i) { return x + num(i.cantidad); }, 0); }, 0)) + '</b><small>und en ' + dsMes.length + ' despachos</small></div></div>' +
+      extrasPanel +
       '<div class="cols2"><div class="stack">' +
       '<section class="card"><header><h2>Pedidos por entregar</h2><button class="btn sm" data-act="ir" data-v="pedidos">Ver todos</button></header>' + (urg.length ? '<ul class="list">' + urg.map(function (p) { return '<li>' + entregaPill(p) + '<div class="tx"><b>' + esc(nomCli(p.clienteId)) + '</b><span>' + (p.items || []).map(function (i) { return esc(nomRct(i.recetaId)) + ' × ' + fmtN(i.cantidad); }).join(' · ') + '</span></div>' + (p._pend ? '' : '<button class="btn sm pri" data-act="despacharPed" data-id="' + p.id + '">Despachar</button>') + '</li>'; }).join('') + '</ul>' : '<p class="okmsg">No hay pedidos pendientes.</p>') + '</section>' +
-      '<section class="card"><header><h2>Alertas que requieren atención</h2>' + pill(A.length + ' alertas', A.some(function (a) { return a.k === 'bad'; }) ? 'bad' : A.length ? 'warn' : 'ok') + '</header>' + (A.length ? '<ul class="list">' + A.slice(0, 14).map(function (a) {
-        var acts = '';
+      '<section class="card"><header><h2>Alertas que requieren atención</h2><div class="vh-a" style="gap:6px;flex-wrap:wrap">' + (nBaj && puedeReg('inventario') ? '<label class="dt" style="font-size:12px"><input type="checkbox" id="al_all" data-chg="alSelTodas"> Todas</label><button class="btn sm" data-act="bajaContinuaGuiada" title="Revisar y dar de baja cada alerta una tras otra">En continuo (1 a 1)</button><button class="btn sm pri" data-act="bajarTodasAlertas" id="btnBajaLote">Bajar todas en continuo (' + nBaj + ')</button>' : '') + pill(A.length + ' alertas', A.some(function (a) { return a.k === 'bad'; }) ? 'bad' : A.length ? 'warn' : 'ok') + '</div></header>' + (A.length ? '<ul class="list">' + A.slice(0, limA).map(function (a) {
+        var acts = '', chk = a.bajaId && puedeReg('inventario') ? '<input type="checkbox" class="al-chk" data-tipo="' + a.bajaTipo + '" data-id="' + a.bajaId + '" data-cant="' + (a.bajaCant || '') + '" data-mot="' + esc(a.bajaMot || '') + '" data-tit="' + esc(a.t) + '" data-chg="alSelOne" aria-label="Seleccionar alerta">' : '';
         if (a.bajaId) acts += '<button class="btn sm" data-act="bajaAlerta" data-tipo="' + a.bajaTipo + '" data-id="' + a.bajaId + '" data-mot="' + esc(a.bajaMot || '') + '" data-cant="' + (a.bajaCant || '') + '">Dar de baja</button>';
         else if (a.insId) acts += '<button class="btn sm" data-act="bajaInsumo" data-id="' + a.insId + '">Dar de baja</button>';
         acts += a.lot ? '<button class="btn sm ghost" data-act="rastrear" data-lot="' + esc(a.lot) + '">Rastrear</button>' : '<button class="btn sm ghost" data-act="ir" data-v="' + a.v + '">Ver</button>';
-        return '<li>' + pill(a.p, a.k) + '<div class="tx"><b>' + esc(a.t) + '</b><span>' + esc(a.s) + '</span></div><div class="li-a">' + acts + '</div></li>';
-      }).join('') + '</ul>' : '<p class="okmsg">Sin alertas. Inventario, vencimientos y empaque al día.</p>') + '</section></div>' +
+        return '<li class="al-row">' + chk + pill(a.p, a.k) + '<div class="tx"><b>' + esc(a.t) + '</b><span>' + esc(a.s) + '</span></div><div class="li-a">' + acts + '</div></li>';
+      }).join('') + '</ul>' + (A.length > 18 ? '<div style="padding:10px 14px;border-top:1px solid var(--line);text-align:center"><button class="btn sm ghost" data-act="toggleAlertas">' + (verTodas ? 'Mostrar menos alertas' : 'Ver todas las ' + A.length + ' alertas') + '</button></div>' : '') : '<p class="okmsg">Sin alertas. Inventario, vencimientos y empaque al día.</p>') + '</section></div>' +
       '<section class="card"><header><h2>Actividad reciente</h2></header>' + (actv.length ? '<ul class="list">' + actv.slice(0, 10).map(function (a) { return '<li><span class="when">' + fmtD(a.f) + '</span><div class="tx"><b>' + esc(a.t) + '</b><span>' + esc(a.s) + '</span></div>' + cod(a.r) + '</li>'; }).join('') + '</ul>' : '<p class="okmsg">Aún no hay movimientos. Empiece por registrar sus insumos en el catálogo.</p>') + '</section></div>';
   }
 };
+function actualizarBotonBajaAlertas() {
+  var b = $('#btnBajaLote'), all = $('#al_all'), chks = $$('.al-chk'), nSel = chks.filter(function (c) { return c.checked; }).length;
+  var nTot = (window._alertasBajaActuales || []).length;
+  if (b) b.textContent = nSel ? 'Bajar seleccionadas (' + nSel + ')' : 'Bajar todas en continuo (' + nTot + ')';
+  if (all) { all.checked = chks.length > 0 && nSel === chks.length; all.indeterminate = nSel > 0 && nSel < chks.length; }
+}
+Object.assign(CHG_EXT, {
+  alSelTodas: function (el) { $$('.al-chk').forEach(function (c) { c.checked = el.checked; }); actualizarBotonBajaAlertas(); },
+  alSelOne: function () { actualizarBotonBajaAlertas(); },
+  bmMotAll: function (el) { $$('#fBajaMas .bm-mot').forEach(function (s) { s.value = el.value; }); },
+  bmFiltro: function (el) {
+    var fl = el.value;
+    $$('#fBajaMas .bm-row').forEach(function (tr) {
+      var show = fl === 'todas' || (fl === 'vencidos' && tr.dataset.venc === '1') || (fl === 'MP' && tr.dataset.tipo === 'MP') || (fl === 'PT' && tr.dataset.tipo === 'PT');
+      tr.hidden = !show;
+      var qInp = $('.bm-q', tr);
+      if (qInp) qInp.disabled = !show;
+    });
+    actualizarResumenBajaMas();
+  }
+});
+function actualizarResumenBajaMas() {
+  var vis = $$('#fBajaMas .bm-row').filter(function (tr) { return !tr.hidden && num($('.bm-q', tr).value) > 0; }).length;
+  var btn = $('#btnConfirmBajaMas');
+  if (btn) btn.textContent = 'Dar de baja en continuo (' + vis + ' ' + (vis === 1 ? 'lote' : 'lotes') + ')';
+}
+function recopilarLotesAlertas(soloSel) {
+  var sel = soloSel ? $$('.al-chk:checked').map(function (c) { return { tipo: c.dataset.tipo, id: c.dataset.id, mot: c.dataset.mot || '' }; }) : [];
+  var src = sel.length ? sel : (window._alertasBajaActuales || []).map(function (a) { return { tipo: a.bajaTipo, id: a.bajaId, mot: a.bajaMot || '', vencido: !!a.vencido, etiqueta: a.p || '' }; });
+  var vistos = {}, items = [];
+  src.forEach(function (x) {
+    var k = x.tipo + ':' + x.id; if (vistos[k]) return; vistos[k] = 1;
+    if (x.tipo === 'MP') {
+      var r = REC(x.id), m = r ? INS(r.insumoId) : null, d = r ? dispLote(r) : 0;
+      if (r && !r._pend && d > 0) items.push({ tipo: 'MP', refId: r.id, nom: m ? m.nombre : 'Insumo', lote: r.loteInterno || r.codigo, u: m ? m.unidad : '', disp: d, mot: x.mot || 'Vencimiento', vencido: !!x.vencido, etiqueta: x.etiqueta || '' });
+    } else {
+      var o = OPR(x.id), rc = o ? RCT(o.recetaId) : null, d2 = o ? dispOP(o) : 0;
+      if (o && !o._pend && d2 > 0) items.push({ tipo: 'PT', refId: o.id, nom: rc ? rc.nombre : 'Producto', lote: o.lote || o.codigo, u: unidadRct(rc), disp: d2, mot: x.mot || 'Vencimiento', vencido: !!x.vencido, etiqueta: x.etiqueta || '' });
+    }
+  });
+  return items;
+}
+function modalBajaAlertas() {
+  var items = recopilarLotesAlertas(true);
+  if (!items.length) return toast('No hay lotes con saldo disponible para dar de baja en las alertas.', 'warn');
+  var nVenc = items.filter(function (x) { return x.vencido; }).length;
+  var nMP = items.filter(function (x) { return x.tipo === 'MP'; }).length;
+  var nPT = items.filter(function (x) { return x.tipo === 'PT'; }).length;
+  var motDef = nVenc === items.length ? 'Vencimiento' : (TP.MOTIVOS.indexOf('Pérdida por descuido / operación (empresa)') >= 0 ? 'Pérdida por descuido / operación (empresa)' : TP.MOTIVOS[0]);
+  openModal('Dar de baja alertas en continuo (' + items.length + ' ' + (items.length === 1 ? 'lote' : 'lotes') + ')', '<form id="fBajaMas" onsubmit="return false">' +
+    '<p class="hint">Esta herramienta procesa todas las alertas en bloques continuos directo al servidor hasta dejarlas en cero. Puede filtrar, ajustar cantidades o quitar filas antes de confirmar.</p>' +
+    '<div class="grid">' +
+    fld('Qué alertas incluir', '<select id="bm_filtro" data-chg="bmFiltro">' + opt('todas', 'Todas las alertas (' + items.length + ')', 'todas') + (nVenc ? opt('vencidos', 'Solo vencidos (' + nVenc + ')', 'todas') : '') + (nMP ? opt('MP', 'Solo insumos MP (' + nMP + ')', 'todas') : '') + (nPT ? opt('PT', 'Solo producto terminado PT (' + nPT + ')', 'todas') : '') + '</select>') +
+    fld('Fecha de baja', '<input type="date" id="bm_fecha" value="' + TP.hoy() + '">', 'req') +
+    fld('Motivo general (aplica a todos)', '<select id="bm_mot" data-chg="bmMotAll">' + TP.MOTIVOS.map(function (m) { return opt(m, m, motDef); }).join('') + '</select>', 'span2 req') +
+    fld('Responsable', '<input id="bm_resp" value="' + esc(yo().nombre) + '">') +
+    fld('Observación / soporte', '<input id="bm_obs" value="Baja continua desde alertas de planta" placeholder="Ej.: saneamiento de inventario / vencimientos">', 'span2') + '</div>' +
+    '<div id="bm_prog" hidden style="margin:12px 0;padding:10px 12px;border-radius:8px;background:var(--pri-soft);color:var(--pri-dark);font-weight:500"></div>' +
+    '<div class="tw" style="margin-top:12px;max-height:42vh;overflow:auto"><table class="t"><thead><tr><th>Tipo</th><th>Ítem y lote</th><th class="num">Disponible</th><th>Cant. a bajar</th><th>Motivo</th><th></th></tr></thead><tbody>' +
+    items.map(function (it) {
+      var mRow = it.vencido ? 'Vencimiento' : motDef;
+      return '<tr class="bm-row" data-tipo="' + it.tipo + '" data-ref="' + it.refId + '" data-disp="' + it.disp + '" data-venc="' + (it.vencido ? '1' : '0') + '"><td>' + pill(it.tipo, it.tipo === 'MP' ? 'info' : '') + '</td><td><b>' + esc(it.nom) + '</b><div class="sub mono">' + esc(it.lote) + (it.etiqueta ? ' · ' + esc(it.etiqueta) : '') + '</div></td><td class="num">' + fmtN(it.disp) + ' ' + esc(it.u) + '</td><td><div class="qty"><input type="number" class="bm-q" min="0" max="' + it.disp + '" step="any" value="' + it.disp + '"><span>' + esc(it.u) + '</span></div></td><td><select class="bm-mot">' + TP.MOTIVOS.map(function (m) { return opt(m, m, mRow); }).join('') + '</select></td><td><button type="button" class="btn sm ghost" data-act="bmQuitar">✕</button></td></tr>';
+    }).join('') + '</tbody></table></div></form>',
+    { wide: true, footer: '<button class="btn pri" id="btnConfirmBajaMas" data-act="guardarBajaMasiva">Dar de baja en continuo (' + items.length + ' lotes)</button>' });
+}
+function ejecutarBajaContinuaServidor(entrada, items, onProgreso) {
+  var TAM = 40, chunks = [];
+  for (var i = 0; i < items.length; i += TAM) chunks.push(items.slice(i, i + TAM));
+  if (!S.online && !DEMO) {
+    return chunks.reduce(function (p, ch) {
+      return p.then(function () {
+        return guardar({ op: 'bajaMasiva', coll: 'bajas', id: TP.uid(), entrada: Object.assign({}, entrada, { items: ch }) });
+      });
+    }, Promise.resolve()).then(function () { return { hechos: items.length, offline: true }; });
+  }
+  var hechos = 0, errores = [];
+  return chunks.reduce(function (p, ch, idx) {
+    return p.then(function () {
+      if (onProgreso) onProgreso('Enviando bloque ' + (idx + 1) + ' de ' + chunks.length + ' (' + hechos + '/' + items.length + ' lotes dados de baja)…');
+      return llamar({
+        accion: 'escribir', plantaId: S.plantaId, op: 'bajaMasiva', coll: 'bajas', id: TP.uid(),
+        entrada: Object.assign({}, entrada, { items: ch })
+      }).then(function (r) {
+        if (!r.ok) {
+          if (r.code === 'SESION') { sesionExpirada(); throw new Error(r.error); }
+          errores.push('Bloque ' + (idx + 1) + ': ' + r.error);
+          return;
+        }
+        var recs = [r.data.rec].concat((r.data.extra || []).map(function (x) { return x.rec; })).filter(Boolean);
+        recs.forEach(function (rec) { fusionar(S.D, 'bajas', rec); });
+        TP.tocar(S.D);
+        hechos += ch.length;
+        if (onProgreso) onProgreso('Guardados ' + hechos + ' de ' + items.length + ' lotes en el servidor…');
+      });
+    });
+  }, Promise.resolve()).then(function () {
+    return guardarCache().then(function () { return { hechos: hechos, errores: errores }; });
+  });
+}
+function guardarBajaMasiva(b) {
+  var items = [], bad = null;
+  $$('#fBajaMas .bm-row').forEach(function (tr) {
+    if (tr.hidden) return;
+    var q = num($('.bm-q', tr).value), disp = num(tr.dataset.disp);
+    if (!(q > 0)) return;
+    if (q > disp + 1e-9) bad = tr;
+    items.push({ tipo: tr.dataset.tipo, refId: tr.dataset.ref, cantidad: q, modo: Math.abs(q - disp) < 1e-6 ? 'todo' : 'parcial', motivo: $('.bm-mot', tr).value });
+  });
+  if (!items.length) return err('Indique al menos un lote con cantidad mayor a 0.');
+  if (bad) return err('Una cantidad supera el disponible actual.');
+  b.disabled = true; b.textContent = 'Procesando en continuo…';
+  var prog = $('#bm_prog'); if (prog) { prog.hidden = false; prog.textContent = 'Iniciando baja continua de ' + items.length + ' lotes…'; }
+  var entrada = { fecha: $('#bm_fecha').value, motivo: $('#bm_mot').value, responsable: $('#bm_resp').value, obs: $('#bm_obs').value };
+  ejecutarBajaContinuaServidor(entrada, items, function (msg) { if (prog) prog.textContent = msg; }).then(function (res) {
+    closeModal();
+    render();
+    if (res.offline) toast('Se encolaron ' + res.hechos + ' bajas (se enviarán al volver internet).', 'warn');
+    else if (res.errores && res.errores.length) toast('Bajas guardadas: ' + res.hechos + '. Hubo ' + res.errores.length + ' advertencias: ' + res.errores[0], 'warn');
+    else toast('Listo: ' + res.hechos + ' alertas dadas de baja en el servidor.', 'ok');
+  }, function (e) {
+    b.disabled = false; actualizarResumenBajaMas();
+    err(e && e.message ? e.message : 'No se pudo completar la baja continua.');
+  });
+}
+var BAJA_COLA = { lista: [], idx: 0, hechos: 0, fecha: '', resp: '' };
+function iniciarBajaContinuaGuiada() {
+  var lista = recopilarLotesAlertas(false);
+  if (!lista.length) return toast('No hay alertas pendientes de baja.', 'ok');
+  BAJA_COLA = { lista: lista, idx: 0, hechos: 0, fecha: TP.hoy(), resp: yo().nombre };
+  pintarPasoBajaContinua();
+}
+function pintarPasoBajaContinua() {
+  while (BAJA_COLA.idx < BAJA_COLA.lista.length) {
+    var it = BAJA_COLA.lista[BAJA_COLA.idx];
+    var disp = it.tipo === 'MP' ? (REC(it.refId) ? dispLote(REC(it.refId)) : 0) : (OPR(it.refId) ? dispOP(OPR(it.refId)) : 0);
+    if (disp > 0) { it.disp = disp; break; }
+    BAJA_COLA.idx++;
+  }
+  if (BAJA_COLA.idx >= BAJA_COLA.lista.length) {
+    closeModal(); render();
+    return toast(BAJA_COLA.hechos ? 'Baja continua finalizada: ' + BAJA_COLA.hechos + ' lotes dados de baja.' : 'No se registraron bajas.', 'ok');
+  }
+  var cur = BAJA_COLA.lista[BAJA_COLA.idx], rest = BAJA_COLA.lista.length - BAJA_COLA.idx;
+  var motDef = cur.mot && TP.MOTIVOS.indexOf(cur.mot) >= 0 ? cur.mot : 'Vencimiento';
+  openModal('Baja continua · Alerta ' + (BAJA_COLA.idx + 1) + ' de ' + BAJA_COLA.lista.length, '<form id="fBajaCont" onsubmit="return false">' +
+    '<div style="padding:10px 12px;border-radius:8px;background:var(--warn-soft);margin-bottom:12px">' +
+    pill(cur.tipo, cur.tipo === 'MP' ? 'info' : '') + ' ' + (cur.etiqueta ? pill(cur.etiqueta, cur.vencido ? 'bad' : 'warn') : '') +
+    '<div style="margin-top:6px"><b>' + esc(cur.nom) + '</b> · lote <span class="mono">' + esc(cur.lote) + '</span></div>' +
+    '<div class="sub">Disponible actual: <b>' + fmtN(cur.disp) + ' ' + esc(cur.u) + '</b> · Quedan ' + rest + ' alertas en la cola</div></div>' +
+    '<div class="grid">' +
+    fld('Fecha de baja', '<input type="date" id="bc_fecha" value="' + esc(BAJA_COLA.fecha) + '">', 'req') +
+    fld('Cantidad a bajar (' + esc(cur.u) + ')', '<input type="number" id="bc_cant" min="0.001" max="' + cur.disp + '" step="any" value="' + cur.disp + '">', 'req') +
+    fld('Motivo', '<select id="bc_mot">' + TP.MOTIVOS.map(function (m) { return opt(m, m, motDef); }).join('') + '</select>', 'span2 req') +
+    fld('Responsable', '<input id="bc_resp" value="' + esc(BAJA_COLA.resp) + '">') +
+    fld('Observación', '<input id="bc_obs" value="Baja continua desde alertas de planta">') + '</div></form>',
+    { footer: '<button class="btn ghost" data-act="bcOmitir">Omitir →</button><button class="btn" data-act="bcBajarRestantes">Bajar las ' + rest + ' restantes</button><button class="btn pri" data-act="bcConfirmar">Dar de baja y seguir →</button>' });
+}
+function bcConfirmar(b) {
+  var cur = BAJA_COLA.lista[BAJA_COLA.idx]; if (!cur) return;
+  var q = num($('#bc_cant').value);
+  if (!(q > 0) || q > cur.disp + 1e-9) return err('Indique una cantidad válida (máx. ' + fmtN(cur.disp) + ').', '#bc_cant');
+  BAJA_COLA.fecha = $('#bc_fecha').value; BAJA_COLA.resp = $('#bc_resp').value;
+  var entrada = { fecha: BAJA_COLA.fecha, motivo: $('#bc_mot').value, responsable: BAJA_COLA.resp, obs: $('#bc_obs').value };
+  var item = [{ tipo: cur.tipo, refId: cur.refId, cantidad: q, modo: Math.abs(q - cur.disp) < 1e-6 ? 'todo' : 'parcial', motivo: entrada.motivo }];
+  b.disabled = true; b.textContent = 'Guardando…';
+  ejecutarBajaContinuaServidor(entrada, item).then(function () {
+    BAJA_COLA.hechos++; BAJA_COLA.idx++;
+    pintarPasoBajaContinua();
+  }, function (e) { b.disabled = false; b.textContent = 'Dar de baja y seguir →'; err(e && e.message ? e.message : 'Error al guardar.'); });
+}
+function bcOmitir() { BAJA_COLA.idx++; pintarPasoBajaContinua(); }
+function bcBajarRestantes(b) {
+  var rem = BAJA_COLA.lista.slice(BAJA_COLA.idx).map(function (it) {
+    var disp = it.tipo === 'MP' ? (REC(it.refId) ? dispLote(REC(it.refId)) : 0) : (OPR(it.refId) ? dispOP(OPR(it.refId)) : 0);
+    return disp > 0 ? { tipo: it.tipo, refId: it.refId, cantidad: disp, modo: 'todo', motivo: $('#bc_mot').value } : null;
+  }).filter(Boolean);
+  if (!rem.length) { BAJA_COLA.idx = BAJA_COLA.lista.length; return pintarPasoBajaContinua(); }
+  b.disabled = true; b.textContent = 'Bajando ' + rem.length + ' lotes…';
+  var entrada = { fecha: $('#bc_fecha').value, motivo: $('#bc_mot').value, responsable: $('#bc_resp').value, obs: $('#bc_obs').value };
+  ejecutarBajaContinuaServidor(entrada, rem).then(function (res) {
+    BAJA_COLA.hechos += res.hechos; BAJA_COLA.idx = BAJA_COLA.lista.length;
+    pintarPasoBajaContinua();
+  }, function (e) { b.disabled = false; err(e && e.message ? e.message : 'Error al guardar.'); });
+}
 
 /* ---------------------------------------------------------------------
    INVENTARIO
@@ -72,7 +263,7 @@ V.inventario = {
     if (f.tab === 'lotes') filtros += '<select data-f="ins" class="w-mat" aria-label="Insumo">' + insOptions(f.ins, null, 'Todos los insumos') + '</select>';
     if (f.tab === 'lotes' || f.tab === 'pt') filtros += '<label class="dt opc">Desde <input type="date" data-f="desde" value="' + esc(f.desde) + '"></label><label class="dt opc">Hasta <input type="date" data-f="hasta" value="' + esc(f.hasta) + '"></label><label class="dt"><input type="checkbox" data-f="agot"' + (f.agot ? ' checked' : '') + '> Mostrar agotados</label>';
     filtros += '<button class="btn sm ghost opc" data-act="limpiarFiltros">Limpiar filtros</button>';
-    return head('Control', 'Inventario', 'Existencias calculadas en tiempo real: lo recibido o producido, menos lo usado y despachado, menos las bajas registradas.', '<button class="btn pri" data-act="nuevaBaja">Registrar baja o merma</button>') +
+    return head('Control', 'Inventario', 'Existencias calculadas en tiempo real: lo recibido o producido, menos lo usado y despachado, menos las bajas registradas.', (verCostos() ? '<button class="btn ghost" data-act="ir" data-v="valinv">Inventario valorizado</button>' : '') + (puedeReg('costos') ? '<button class="btn" data-act="conteoFisico">Conteo físico</button>' : '') + '<button class="btn pri" data-act="nuevaBaja">Registrar baja o merma</button>') +
       '<div class="tabs" role="tablist">' + T.map(function (t) { return '<button role="tab" aria-selected="' + (f.tab === t[0]) + '" data-act="invTab" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
       '<div class="toolbar">' + filtros + '<span class="grow"></span>' + TBLBTN + '</div><div id="tbl"></div>';
   },

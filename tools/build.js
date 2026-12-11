@@ -12,7 +12,8 @@ const os = require('os');
 const { spawnSync } = require('child_process');
 
 const RAIZ = path.dirname(__dirname);
-const JS = ['config.js', 'core.js', 'xlsx.js', 'demo-server.js', 'ui.js', 'api.js', 'v-maestros.js', 'v-operacion.js', 'v-control.js', 'v-admin.js', 'v-cuenta.js', 'app.js'];
+const CORES = ['core.js', 'core-sanitario.js', 'core-calidad.js', 'core-costos.js'];
+const JS = ['config.js', 'core.js', 'core-sanitario.js', 'core-calidad.js', 'core-costos.js', 'xlsx.js', 'demo-server.js', 'ui.js', 'api.js', 'v-maestros.js', 'v-operacion.js', 'v-control.js', 'v-importar.js', 'v-sanitario.js', 'v-calidad.js', 'v-costos.js', 'v-admin.js', 'v-cuenta.js', 'app.js'];
 
 const leer = (p) => fs.readFileSync(p, 'utf8');
 const escribir = (p, t) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, t, 'utf8'); };
@@ -20,9 +21,10 @@ const paso = (t) => console.log('\n▸ ' + t);
 
 paso('Copiando el núcleo al servidor');
 const core = leer(path.join(RAIZ, 'js', 'core.js'));
-const cabecera = '/* ARCHIVO GENERADO por tools/build.py a partir de js/core.js.\n   No lo edite aquí: edite js/core.js y vuelva a ejecutar el script. */\n';
-escribir(path.join(RAIZ, 'backend', 'Core.gs'), cabecera + core);
-console.log('  backend/Core.gs actualizado');
+const cabecera = '/* ARCHIVO GENERADO por tools/build.js a partir de js/core*.js.\n   No lo edite aquí: edite los módulos en js/ y vuelva a ejecutar el script. */\n';
+const bundle = CORES.map((c) => `\n/* ===== ${c} ===== */\n` + leer(path.join(RAIZ, 'js', c))).join('\n');
+escribir(path.join(RAIZ, 'backend', 'Core.gs'), cabecera + bundle);
+console.log('  backend/Core.gs actualizado (' + CORES.length + ' módulos)');
 
 paso('Versionando la aplicación');
 const h = crypto.createHash('sha256');

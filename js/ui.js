@@ -6,9 +6,15 @@
 
 var $ = function (s, r) { return (r || document).querySelector(s); };
 var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+var ACT_EXT = {}, CHG_EXT = {}, INP_EXT = {};
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 var NF = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
+var NFP = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+var NFP2 = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 });
 function fmtN(x) { return NF.format(TP.n3(x)); }
+function cop(x) { return NFP.format(Math.round(num(x))); }
+function copU(x) { var n = num(x); return Math.abs(n) > 0 && Math.abs(n) < 100 ? NFP2.format(Math.round(n * 100) / 100) : NFP.format(Math.round(n)); }
+function pct(x) { return TP.n2(x * 100).toFixed(1).replace('.', ',') + ' %'; }
 function fmtD(s) { if (!s) return '—'; var p = String(s).slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : String(s); }
 function fmtDH(s) { if (!s) return '—'; var t = String(s); if (t.indexOf('T') > 0) { var d = new Date(t); if (!isNaN(d)) t = TP.marcaLocal(d.getTime()); } return fmtD(t.slice(0, 10)) + (t.length > 10 ? ' ' + t.slice(11, 16) : ''); }
 function opt(v, l, sel) { return '<option value="' + esc(v) + '"' + (String(sel == null ? '' : sel) === String(v) ? ' selected' : '') + '>' + esc(l) + '</option>'; }
@@ -20,8 +26,9 @@ function num(v) { return TP.num(v); }
 
 // ---------- Selección de filas para reportes
 function selKey() {
-  if (S.view === 'inventario') return 'inventario:' + (F('inventario').tab || 'resumen');
-  return S.view;
+  var ft = F(S.view);
+  if (S.view === 'inventario') return 'inventario:' + (ft.tab || 'resumen');
+  return ft && ft.tab ? S.view + ':' + ft.tab : S.view;
 }
 function selMap() { var k = selKey(); if (!S.sel[k]) S.sel[k] = {}; return S.sel[k]; }
 function selIdsVisibles() {
@@ -102,6 +109,10 @@ function nomCli(id) { var c = CLI(id); return c ? c.nombre : '(cliente eliminado
 function yo() { return S.ses ? S.ses.usuario : null; }
 function esSuper() { return !!S.ses && S.ses.usuario.rol === 'super'; }
 function puedeEditar() { return TP.puede(yo(), 'editar'); }
+function niv(mod) { return TP.nivel(yo(), mod); }
+function puedeVer(mod) { return niv(mod) !== 'n'; }
+function puedeReg(mod) { return niv(mod) === 'e'; }
+function verCostos() { return puedeVer('costos'); }
 function nombrePlanta(id) { var p = (S.ses && S.ses.plantas || []).filter(function (x) { return x.id === (id || S.plantaId); })[0]; return p ? p.nombre : ''; }
 
 // ---------- Marcas de estado de un registro
@@ -122,7 +133,7 @@ function vencPill(f) {
   if (d <= 15) return pill(fmtD(f) + ' · ' + d + ' d', 'warn');
   return '<span class="nowrap">' + fmtD(f) + '</span>';
 }
-function estPill(e) { return pill(e || '—', e === 'Aprobado' || e === 'Conforme' || e === 'Despachado' ? 'ok' : e === 'Condicionado' || e === 'Pendiente' ? 'warn' : e === 'Rechazado' || e === 'No conforme' || e === 'Cancelado' ? 'bad' : ''); }
+function estPill(e) { return pill(e || '—', e === 'Aprobado' || e === 'Conforme' || e === 'Despachado' || e === 'Liberado' ? 'ok' : e === 'Condicionado' || e === 'Pendiente' || e === 'Retenido' || e === 'En proceso' ? 'warn' : e === 'Rechazado' || e === 'No conforme' || e === 'Cancelado' ? 'bad' : ''); }
 function lotTxt(r, campo) { var v = r[campo]; if (!v) return '<span class="muted">por asignar</span>'; return '<span class="mono">' + esc(v) + '</span>' + (r._prov ? ' <span class="sub">(provisional)</span>' : ''); }
 
 // ---------- Opciones de listas desplegables

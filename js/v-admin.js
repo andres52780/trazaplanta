@@ -62,7 +62,8 @@ function pintarMaestro() {
   var f = F('maestro');
   html += '<section class="card" style="margin-bottom:18px" id="actividad"><header><h2>Actividad diaria por usuario</h2><span class="sub">Una fila por persona y por día</span></header><div class="bd">' +
     '<div class="toolbar"><select data-f="pl" aria-label="Planta"><option value="">Todas las plantas</option>' + ps.map(function (p) { return opt(p.id, p.nombre, f.pl); }).join('') + '</select><label class="dt">Desde <input type="date" data-f="desde" value="' + esc(f.desde) + '"></label><label class="dt">Hasta <input type="date" data-f="hasta" value="' + esc(f.hasta) + '"></label><button class="btn sm pri" data-act="admActividad">Consultar</button><span class="grow"></span>' + TBLBTN + '</div><div id="tbl">' + tablaActividad() + '</div></div></section>' +
-    '<section class="card"><header><h2>Alerta de inactividad</h2></header><div class="bd"><form onsubmit="return false" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">' + fld('Días sin registrar para marcar una planta como atrasada', '<input type="number" id="adm_umbral" min="1" max="60" value="' + R.umbral + '" style="max-width:140px">') + '<button class="btn" data-act="admUmbral">Guardar</button></form></div></section>';
+    '<section class="card"><header><h2>Alerta de inactividad</h2></header><div class="bd"><form onsubmit="return false" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">' + fld('Días sin registrar para marcar una planta como atrasada', '<input type="number" id="adm_umbral" min="1" max="60" value="' + R.umbral + '" style="max-width:140px">') + '<button class="btn" data-act="admUmbral">Guardar</button></form></div></section>' +
+    '<section class="card" style="margin-top:18px"><header><h2>Correos de alertas sanitarias y calidad</h2></header><div class="bd"><p class="hint" style="margin-top:0">Reciben correo automático ante lotes rechazados, desviaciones de temperatura o humedad ambiental, vehículos rechazados, recalls y PQRS.</p><form onsubmit="return false" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">' + fld('Correos electrónicos (separados por coma)', '<input id="adm_correos" value="' + esc(R.correos || '') + '" placeholder="calidad@planta.com, direccion@planta.com" style="min-width:290px">') + '<button class="btn" data-act="admCorreos">Guardar correos</button></form></div></section>';
   el.innerHTML = html;
   if (!ADM.actividad && !ADM.cargandoA) consultarActividad();
 }
@@ -80,15 +81,16 @@ function consultarActividad() {
 }
 function formPlanta(id) {
   var p = id ? plantasAdmin().filter(function (x) { return x.id === id; })[0] : null;
-  p = p || { nombre: '', nit: '', ciudad: '', contacto: '', telefono: '', activa: true };
+  p = p || { nombre: '', nit: '', ciudad: '', direccion: '', contacto: '', telefono: '', activa: true };
   openModal(id ? 'Editar planta' : 'Nueva planta', '<form id="fPl" onsubmit="return false"><p class="hint">' + (id ? 'Los cambios se reflejan para todos los usuarios de la planta.' : 'Se creará una hoja de Google Sheets propia para esta planta dentro de su carpeta TrazaPlanta en Drive.') + '</p><div class="grid">' +
     fld('Nombre de la planta o del cliente', '<input id="pl_nombre" value="' + esc(p.nombre) + '" placeholder="Ej.: Lácteos San José · Planta Chía">', 'span2 req') + fld('NIT', '<input id="pl_nit" value="' + esc(p.nit) + '">') + fld('Ciudad', '<input id="pl_ciudad" value="' + esc(p.ciudad) + '">') +
+    fld('Dirección', '<input id="pl_dir" value="' + esc(p.direccion || '') + '" placeholder="Calle / Carrera / Parque industrial">', 'span2') +
     fld('Persona de contacto', '<input id="pl_contacto" value="' + esc(p.contacto) + '">') + fld('Teléfono', '<input id="pl_tel" type="tel" value="' + esc(p.telefono) + '">') +
     (id ? fld('Estado', '<select id="pl_activa">' + opt('1', 'Activa', p.activa ? '1' : '0') + opt('0', 'Desactivada: sus usuarios no pueden entrar', p.activa ? '1' : '0') + '</select>', 'span2') : '') + '</div></form>',
     { footer: '<button class="btn pri" data-act="guardarPlanta" data-id="' + (id || '') + '">' + (id ? 'Guardar' : 'Crear planta') + '</button>' });
 }
 function guardarPlanta(b) {
-  var id = b.dataset.id, datos = { id: id || undefined, nombre: $('#pl_nombre').value, nit: $('#pl_nit').value, ciudad: $('#pl_ciudad').value, contacto: $('#pl_contacto').value, telefono: $('#pl_tel').value, activa: id ? $('#pl_activa').value === '1' : true };
+  var id = b.dataset.id, datos = { id: id || undefined, nombre: $('#pl_nombre').value, nit: $('#pl_nit').value, ciudad: $('#pl_ciudad').value, direccion: $('#pl_dir').value, contacto: $('#pl_contacto').value, telefono: $('#pl_tel').value, activa: id ? $('#pl_activa').value === '1' : true };
   if (!datos.nombre.trim()) return err('Escriba el nombre de la planta.', '#pl_nombre');
   b.disabled = true; b.textContent = id ? 'Guardando…' : 'Creando la hoja en Drive…';
   adminApi('planta', { planta: datos }).then(function (p) {
@@ -117,7 +119,7 @@ V.usuarios = {
     return '<p class="count">' + rows.length + ' usuarios</p>' + tabla([{ h: 'Usuario' }, { h: 'Nombre' }, { h: 'Nivel' }, { h: 'Planta' }, { h: 'Estado' }, { h: 'Último ingreso' }, { c: 'act' }],
       rows.map(function (u) {
         var es = u.usuario === yo().usuario;
-        return { id: u.usuario, cls: u.activo ? '' : 'anul', c: ['<span class="mono">' + esc(u.usuario) + '</span>', '<b>' + esc(u.nombre) + '</b><div class="sub">' + esc(u.correo || '') + '</div>', esc(TP.ROLES[u.rol] || u.rol), esc(u.planta || '—'),
+        return { id: u.usuario, cls: u.activo ? '' : 'anul', c: ['<span class="mono">' + esc(u.usuario) + '</span>', '<b>' + esc(u.nombre) + '</b><div class="sub">' + esc(u.correo || '') + '</div>', esc(TP.ROLES[u.rol] || u.rol) + '<div class="sub">' + esc(resumenPermisos(u)) + '</div>', esc(u.planta || '—'),
           (u.activo ? pill('Activo', 'ok') : pill('Desactivado', 'bad')) + (u.cambiarClave && u.activo ? '<div class="pills">' + pill('Clave temporal', 'warn') + '</div>' : ''),
           u.ultimoIngreso ? fmtDH(u.ultimoIngreso) + '<div class="sub">' + hace(u.ultimoIngreso) + '</div>' : '<span class="muted">Nunca ha entrado</span>',
           '<button class="btn sm ghost" data-act="formUsuario" data-u="' + esc(u.usuario) + '">Editar</button><button class="btn sm ghost" data-act="restablecer" data-u="' + esc(u.usuario) + '">Restablecer clave</button>' + (es ? '' : '<button class="btn sm ghost' + (u.activo ? ' danger' : '') + '" data-act="activarUsuario" data-u="' + esc(u.usuario) + '">' + (u.activo ? 'Desactivar' : 'Activar') + '</button>')] };
@@ -134,9 +136,56 @@ function sugerirUsuario(nombre) {
   if (!s[0]) return '';
   return (s[0] + (s[1] ? '.' + s[1] : '')).slice(0, 30);
 }
+var PRESETS = {
+  completo: { t: 'Acceso completo', p: function () { var o = {}; TP.MODULOS.forEach(function (m) { o[m.k] = m.soloVer ? 'v' : 'e'; }); return o; } },
+  operacion: { t: 'Operación (sin costos)', p: function () { var o = {}; TP.MODULOS.forEach(function (m) { o[m.k] = m.k === 'costos' ? 'n' : (m.soloVer ? 'v' : 'e'); }); return o; } },
+  calidad: { t: 'Calidad y sanitario', p: { insumos: 'v', proveedores: 'e', clientes: 'v', recetas: 'e', recepcion: 'e', produccion: 'e', empaque: 'e', despacho: 'v', pedidos: 'v', inventario: 'e', trazabilidad: 'v', condiciones: 'e', evaluaciones: 'e', temperaturas: 'e', vehiculos: 'e', recall: 'e', pqrs: 'e', costos: 'n' } },
+  produccion: { t: 'Producción y empaque', p: { insumos: 'v', proveedores: 'v', clientes: 'n', recetas: 'v', recepcion: 'e', produccion: 'e', empaque: 'e', despacho: 'v', pedidos: 'v', inventario: 'e', trazabilidad: 'v', condiciones: 'e', evaluaciones: 'v', temperaturas: 'e', vehiculos: 'v', recall: 'n', pqrs: 'n', costos: 'n' } },
+  comercial: { t: 'Comercial y despachos', p: { insumos: 'n', proveedores: 'n', clientes: 'e', recetas: 'v', recepcion: 'n', produccion: 'n', empaque: 'n', despacho: 'e', pedidos: 'e', inventario: 'v', trazabilidad: 'v', condiciones: 'n', evaluaciones: 'n', temperaturas: 'n', vehiculos: 'e', recall: 'n', pqrs: 'e', costos: 'n' } },
+  costos: { t: 'Costos y finanzas', p: { insumos: 'v', proveedores: 'v', clientes: 'v', recetas: 'v', recepcion: 'v', produccion: 'v', empaque: 'v', despacho: 'v', pedidos: 'v', inventario: 'v', trazabilidad: 'v', condiciones: 'v', evaluaciones: 'v', temperaturas: 'v', vehiculos: 'v', recall: 'v', pqrs: 'v', costos: 'e' } },
+  lectura: { t: 'Solo consulta', p: function () { var o = {}; TP.MODULOS.forEach(function (m) { o[m.k] = m.k === 'costos' ? 'n' : 'v'; }); return o; } }
+};
+function resumenPermisos(u) {
+  if (u.rol === 'super') return 'Acceso total';
+  var pm = TP.permisosDe(u), activos = TP.MODULOS.filter(function (m) { return pm[m.k] !== 'n'; });
+  if (activos.length === TP.MODULOS.length) return 'Todos los módulos';
+  var extra = pm.costos === 'n' ? ' · sin costos' : ' · con costos';
+  return activos.length + ' de ' + TP.MODULOS.length + ' módulos' + extra;
+}
+function gridPermisos(u) {
+  var pm = TP.permisosDe(u), gr = {};
+  TP.MODULOS.forEach(function (m) { gr[m.g] = gr[m.g] || []; gr[m.g].push(m); });
+  return '<div id="us_permw"' + (u.rol === 'super' ? ' hidden' : '') + ' style="grid-column:1/-1;margin-top:8px">' +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px"><b style="font-size:13px">Permisos por módulo</b><span class="grow"></span>' +
+    Object.keys(PRESETS).map(function (k) { return '<button type="button" class="btn sm ghost" data-act="presetPermisos" data-k="' + k + '">' + PRESETS[k].t + '</button>'; }).join('') + '</div>' +
+    '<div class="perm-grid">' + Object.keys(gr).map(function (g) {
+      return '<div class="perm-g"><div class="perm-gh">' + esc(g) + '</div>' + gr[g].map(function (m) {
+        var v = pm[m.k];
+        return '<div class="perm-r"><span>' + esc(m.t) + '</span><select class="perm-s" data-mod="' + m.k + '">' +
+          (m.soloVer ? '' : opt('e', 'Registrar', v)) + opt('v', 'Solo ver', v) + opt('n', 'Sin acceso', v) + '</select></div>';
+      }).join('') + '</div>';
+    }).join('') + '</div></div>';
+}
+Object.assign(ACT_EXT, {
+  presetPermisos: function (b) {
+    var pr = PRESETS[b.dataset.k]; if (!pr) return;
+    var p = typeof pr.p === 'function' ? pr.p() : pr.p;
+    $$('#us_permw .perm-s').forEach(function (s) {
+      var k = s.dataset.mod, v = p[k] || 'n';
+      if (s.querySelector('option[value="' + v + '"]')) s.value = v;
+      else if (v === 'e' && s.querySelector('option[value="v"]')) s.value = 'v';
+    });
+  }
+});
+Object.assign(CHG_EXT, {
+  rolUsuario: function (el) {
+    $('#us_plw').hidden = el.value === 'super';
+    if ($('#us_permw')) $('#us_permw').hidden = el.value === 'super';
+  }
+});
 function formUsuario(usuario, plantaId) {
   var u = usuario ? (ADM.usuarios || []).filter(function (x) { return x.usuario === usuario; })[0] : null;
-  u = u || { usuario: '', nombre: '', rol: 'usuario', plantaId: plantaId || F('usuarios').pl || '', correo: '', activo: true };
+  u = u || { usuario: '', nombre: '', rol: 'usuario', plantaId: plantaId || F('usuarios').pl || '', correo: '', activo: true, permisos: {} };
   var ps = plantasAdmin().filter(function (p) { return p.activa !== false || p.id === u.plantaId; });
   openModal(usuario ? 'Editar usuario' : 'Nuevo usuario', '<form id="fUs" onsubmit="return false"><div class="grid">' +
     fld('Nombre completo de la persona', '<input id="us_nombre" value="' + esc(u.nombre) + '"' + (usuario ? '' : ' data-inp="sugerirUsuario"') + '>', 'span2 req') +
@@ -144,11 +193,13 @@ function formUsuario(usuario, plantaId) {
     fld('Correo (opcional)', '<input id="us_correo" type="email" value="' + esc(u.correo) + '">') +
     fld('Nivel', '<select id="us_rol" data-chg="rolUsuario">' + opt('usuario', 'Usuario de planta: registra, no corrige', u.rol) + opt('jefe', 'Jefe de calidad: registra y corrige en su planta', u.rol) + opt('super', 'Administrador general: ve y corrige todo', u.rol) + '</select>', 'span2 req') +
     '<label class="fld span2 req" id="us_plw"' + (u.rol === 'super' ? ' hidden' : '') + '><span>Planta</span><select id="us_planta"><option value="">Seleccione la planta…</option>' + ps.map(function (p) { return opt(p.id, p.nombre, u.plantaId); }).join('') + '</select></label>' +
-    '</div></form>', { footer: '<button class="btn pri" data-act="guardarUsuario" data-u="' + esc(usuario || '') + '">' + (usuario ? 'Guardar' : 'Crear usuario') + '</button>' });
+    gridPermisos(u) +
+    '</div></form>', { footer: '<button class="btn pri" data-act="guardarUsuario" data-u="' + esc(usuario || '') + '">' + (usuario ? 'Guardar' : 'Crear usuario') + '</button>', wide: true });
 }
 function guardarUsuario(b) {
-  var nuevo = !b.dataset.u, rol = $('#us_rol').value;
-  var datos = { usuario: $('#us_usuario').value.trim().toLowerCase(), nombre: $('#us_nombre').value, rol: rol, plantaId: rol === 'super' ? '*' : $('#us_planta').value, correo: $('#us_correo').value };
+  var nuevo = !b.dataset.u, rol = $('#us_rol').value, perms = {};
+  if (rol !== 'super') $$('#us_permw .perm-s').forEach(function (s) { perms[s.dataset.mod] = s.value; });
+  var datos = { usuario: $('#us_usuario').value.trim().toLowerCase(), nombre: $('#us_nombre').value, rol: rol, plantaId: rol === 'super' ? '*' : $('#us_planta').value, correo: $('#us_correo').value, permisos: perms };
   if (!nuevo) { var prev = (ADM.usuarios || []).filter(function (x) { return x.usuario === b.dataset.u; })[0]; datos.activo = prev ? prev.activo : true; }
   if (!datos.nombre.trim()) return err('Escriba el nombre de la persona.', '#us_nombre');
   if (rol !== 'super' && !datos.plantaId) return err('Seleccione la planta.', '#us_planta');

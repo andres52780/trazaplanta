@@ -12,6 +12,9 @@ function motivoHTML(prev) {
 }
 function guardarRegistro(coll, rec, prev) {
   var r = TP.limpiar(coll, rec); r.id = prev ? prev.id : (rec.id || TP.uid());
+  if (TP.EXT && TP.EXT.privados && TP.EXT.privados[coll] && !puedeReg('costos')) {
+    if (prev) TP.EXT.privados[coll].conservar(r, prev); else TP.EXT.privados[coll].quitar(r);
+  }
   TP.preparar(S.D, coll, r, prev);
   if (prev && coll === 'recepciones' && !r.loteInterno) r.loteInterno = prev.loteInterno;
   var e = TP.validar(S.D, coll, r, prev); if (e) return err(e);
@@ -71,14 +74,14 @@ V.insumos = {
       [{ h: 'Código' }, { h: 'Nombre' }, { h: 'Tipo' }, { h: 'Disponible', c: 'num' }, { h: 'Stock mínimo', c: 'num' }, { h: 'Lotes activos', c: 'num' }, { h: 'Estado' }, { c: 'act' }],
       rows.map(function (m) {
         var s = stockIns(m.id), st = m.anulado ? '' : s <= 0 ? pill('Sin existencias', 'bad') : (num(m.stockMin) > 0 && s < num(m.stockMin) ? pill('Bajo mínimo', 'warn') : pill('Disponible', 'ok'));
-        return { id: m.id, cls: clsFila(m), c: [cod(m), '<b>' + esc(m.nombre) + '</b><div class="sub">' + esc(m.almacenamiento || '') + (m.alergenos ? ' · Alérgenos: ' + esc(m.alergenos) : '') + '</div>' + marcas(m, true), esc(m.tipo), fmtN(s) + ' ' + esc(m.unidad), num(m.stockMin) ? fmtN(m.stockMin) + ' ' + esc(m.unidad) : '—', lotesDisp(m.id).length, st,
+        return { id: m.id, cls: clsFila(m), c: [cod(m), '<b>' + esc(m.nombre) + '</b><div class="sub">' + esc(m.almacenamiento || '') + (m.categoriaCalidad ? ' · ' + esc(m.categoriaCalidad) : '') + (m.tempMin || m.tempMax ? ' · ' + esc(m.tempMin || '—') + ' a ' + esc(m.tempMax || '—') + ' °C' : '') + (m.alergenos ? ' · Alérgenos: ' + esc(m.alergenos) : '') + '</div>' + marcas(m, true), esc(m.tipo), fmtN(s) + ' ' + esc(m.unidad), num(m.stockMin) ? fmtN(m.stockMin) + ' ' + esc(m.unidad) : '—', lotesDisp(m.id).length, st,
           (s > 0 && !m.anulado ? '<button class="btn sm ghost" data-act="bajaInsumo" data-id="' + m.id + '">Dar de baja</button>' : '') + '<button class="btn sm" data-act="verIngresos" data-id="' + m.id + '">Ver ingresos</button>' + accionesCatalogo('insumos', m)] };
       }), { sel: true });
   }
 };
 FORMS.insumos = function (id) {
   var prev = id ? INS(id) : null;
-  var m = prev || { nombre: '', tipo: 'Materia prima', unidad: 'kg', stockMin: '', almacenamiento: TP.ALMAC[0], alergenos: '', especificacion: '' };
+  var m = prev || { nombre: '', tipo: 'Materia prima', unidad: 'kg', stockMin: '', almacenamiento: TP.ALMAC[0], categoriaCalidad: '', tempMin: '', tempMax: '', criteriosExtra: [], alergenos: '', especificacion: '' };
   openModal(prev ? 'Corregir insumo' : 'Nueva materia prima o insumo', '<form id="fIns" onsubmit="return false">' +
     '<p class="hint">' + (prev ? 'Código: ' + cod(m) + '. No cambia aunque corrija el tipo.' : 'El código se asigna solo según el tipo: MP materia prima, AD aditivo, EP empaque primario, ES empaque secundario, OI otro insumo.') + '</p><div class="grid">' +
     fld('Nombre del insumo', '<input id="m_nombre" value="' + esc(m.nombre) + '" placeholder="Ej.: Harina de trigo panificable" autocomplete="off">', 'span2 req') +
@@ -86,14 +89,19 @@ FORMS.insumos = function (id) {
     fld('Unidad de medida', '<select id="m_unidad">' + TP.UNIDADES.map(function (u) { return opt(u, u, m.unidad); }).join('') + '</select>', 'req') +
     fld('Stock mínimo', '<input id="m_min" type="number" min="0" step="any" inputmode="decimal" value="' + esc(m.stockMin) + '" placeholder="0"><small>Alerta cuando la existencia baje de este valor.</small>') +
     fld('Condición de almacenamiento', '<select id="m_alm">' + TP.ALMAC.map(function (a) { return opt(a, a, m.almacenamiento); }).join('') + '</select>') +
+    fld('Categoría de calidad en recepción', '<select id="m_catcal"><option value="">Automática según tipo/almacenamiento</option>' + (TP.CATS_CALIDAD || []).map(function (c) { return opt(c, c, m.categoriaCalidad); }).join('') + '</select><small>Define los requisitos específicos al recibir este insumo.</small>', 'span2') +
+    fld('Temp. mín. recepción (°C)', '<input id="m_tmin" type="number" step="0.1" inputmode="decimal" value="' + esc(m.tempMin || '') + '" placeholder="Opcional">') +
+    fld('Temp. máx. recepción (°C)', '<input id="m_tmax" type="number" step="0.1" inputmode="decimal" value="' + esc(m.tempMax || '') + '" placeholder="Opcional">') +
     fld('Alérgenos que contiene', '<input id="m_alerg" value="' + esc(m.alergenos) + '" placeholder="Ej.: leche, gluten · vacío si no aplica">', 'span2') +
+    fld('Requisitos adicionales de aceptación (uno por línea)', '<textarea id="m_crit" rows="2" placeholder="Ej.: Certificado COA del lote&#10;Brix entre 12 y 15°">' + esc((m.criteriosExtra || []).join('\n')) + '</textarea>', 'span-all') +
     fld('Especificación o ficha técnica', '<textarea id="m_esp" rows="2" placeholder="Ej.: humedad máx. 14 %, color blanco cremoso">' + esc(m.especificacion) + '</textarea>', 'span-all') +
     '</div>' + motivoHTML(prev) + '</form>',
     { footer: (prev ? '' : '<button class="btn" data-act="guardarIns" data-mas="1">Guardar y agregar otro</button>') + '<button class="btn pri" data-act="guardarIns" data-id="' + (id || '') + '">Guardar</button>' });
 };
 function guardarIns(b) {
   var prev = b.dataset.id ? INS(b.dataset.id) : null;
-  var rec = { nombre: $('#m_nombre').value, tipo: $('#m_tipo').value, unidad: $('#m_unidad').value, stockMin: $('#m_min').value, almacenamiento: $('#m_alm').value, alergenos: $('#m_alerg').value, especificacion: $('#m_esp').value };
+  var crit = $('#m_crit').value.split(/[\r\n;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+  var rec = { nombre: $('#m_nombre').value, tipo: $('#m_tipo').value, unidad: $('#m_unidad').value, stockMin: $('#m_min').value, almacenamiento: $('#m_alm').value, categoriaCalidad: $('#m_catcal').value, tempMin: $('#m_tmin').value, tempMax: $('#m_tmax').value, criteriosExtra: crit, alergenos: $('#m_alerg').value, especificacion: $('#m_esp').value };
   if (!guardarRegistro('insumos', rec, prev)) return;
   if (b.dataset.mas) { FORMS.insumos(); $('#m_tipo').value = rec.tipo; $('#m_unidad').value = rec.unidad; $('#m_alm').value = rec.almacenamiento; toast('Guardado: ' + TP.txt(rec.nombre, 120) + '. Escriba el siguiente.', 'ok'); }
   else closeModal();
@@ -114,11 +122,14 @@ V.proveedores = {
     if (!S.D.proveedores.length) return empty('No hay proveedores registrados.', '<button class="btn pri" data-act="nuevo" data-coll="proveedores">Registrar proveedor</button>');
     var rows = S.D.proveedores.filter(function (p) { return (f.anul || !p.anulado) && (!f.estado || (p.estado || 'Aprobado') === f.estado) && (!q || [p.nombre, p.nit, p.codigo, p.ciudad].join(' ').toLowerCase().indexOf(q) >= 0); }).sort(alfa);
     if (!rows.length) return empty('Ningún proveedor coincide.');
-    return '<p class="count">' + rows.length + ' proveedores</p>' + tabla([{ h: 'Código' }, { h: 'Proveedor' }, { h: 'Contacto' }, { h: 'Suministra' }, { h: 'Ingresos', c: 'num' }, { h: 'Estado' }, { c: 'act' }],
+    return '<p class="count">' + rows.length + ' proveedores</p>' + tabla([{ h: 'Código' }, { h: 'Proveedor' }, { h: 'Contacto' }, { h: 'Suministra' }, { h: 'Desempeño / Evaluación' }, { h: 'Estado' }, { c: 'act' }],
       rows.map(function (p) {
         var ms = (p.insumos || []).map(INS).filter(Boolean);
-        return { id: p.id, cls: clsFila(p), c: [cod(p), '<b>' + esc(p.nombre) + '</b><div class="sub">NIT ' + esc(p.nit || '—') + (p.ciudad ? ' · ' + esc(p.ciudad) : '') + '</div>' + marcas(p, true), esc(p.contacto || '—') + '<div class="sub">' + esc(p.telefono || '') + (p.correo ? ' · ' + esc(p.correo) : '') + '</div>', ms.length ? ms.map(function (m) { return esc(m.nombre); }).join(', ') : '<span class="muted">—</span>', act(S.D.recepciones).filter(function (r) { return r.proveedorId === p.id; }).length, pill(p.estado || 'Aprobado', p.estado === 'Suspendido' ? 'bad' : p.estado === 'En evaluación' ? 'warn' : 'ok'),
-          '<button class="btn sm" data-act="verPrvIng" data-id="' + p.id + '">Ver ingresos</button>' + accionesCatalogo('proveedores', p)] };
+        var des = TP.CAL ? TP.CAL.desempenoProveedor(S.D, p.id) : { entregas: act(S.D.recepciones).filter(function (r) { return r.proveedorId === p.id; }).length };
+        var desHtml = (des.entregas ? '<b>' + fmtN(des.pctAprobacion) + ' %</b> aprob. (' + des.entregas + ' ing.)' : '<span class="muted">Sin ingresos</span>') +
+          (des.ultimaEval ? '<div class="sub">Eval: ' + pill(fmtN(des.ultimaEval.puntaje) + '/100', des.ultimaEval.puntaje >= 85 ? 'ok' : des.ultimaEval.puntaje >= 70 ? 'warn' : 'bad') + ' · ' + fmtD(des.ultimaEval.fecha) + '</div>' : '');
+        return { id: p.id, cls: clsFila(p), c: [cod(p), '<b>' + esc(p.nombre) + '</b><div class="sub">NIT ' + esc(p.nit || '—') + (p.ciudad ? ' · ' + esc(p.ciudad) : '') + '</div>' + marcas(p, true), esc(p.contacto || '—') + '<div class="sub">' + esc(p.telefono || '') + (p.correo ? ' · ' + esc(p.correo) : '') + '</div>', ms.length ? ms.map(function (m) { return esc(m.nombre); }).join(', ') : '<span class="muted">—</span>', desHtml, pill(p.estado || 'Aprobado', p.estado === 'Suspendido' ? 'bad' : p.estado === 'En evaluación' ? 'warn' : 'ok'),
+          (puedeReg('evaluaciones') && !p.anulado ? '<button class="btn sm pri" data-act="evaluarProv" data-id="' + p.id + '">Evaluar</button>' : '') + '<button class="btn sm" data-act="verPrvIng" data-id="' + p.id + '">Ver ingresos</button>' + accionesCatalogo('proveedores', p)] };
       }), { sel: true });
   }
 };
@@ -243,7 +254,16 @@ function ingRow(it, rctId) {
   var u = it.recetaId ? unidadRct(RCT(it.recetaId)) : (it.insumoId && INS(it.insumoId) ? INS(it.insumoId).unidad : '');
   return '<div class="dr ing"><select class="ri_m" data-chg="filaUnidad" aria-label="Ingrediente">' + ingOptions(selVal, rid) + '</select><input type="number" min="0" step="any" inputmode="decimal" class="ri_q" value="' + esc(it.cantidad == null ? '' : it.cantidad) + '" placeholder="Cantidad por tanda" aria-label="Cantidad"><span class="u">' + esc(u) + '</span><button type="button" class="btn sm ghost danger" data-act="quitarFila">Quitar</button></div>';
 }
-function pasoRow(p) { p = p || {}; return '<div class="dr paso"><input class="rp_t" value="' + esc(p.texto || '') + '" placeholder="Descripción del paso" aria-label="Paso"><input class="rp_p" value="' + esc(p.parametro || '') + '" placeholder="Parámetro de control (ej.: 85 °C por 10 min)" aria-label="Parámetro"><label class="chk"><input type="checkbox" class="rp_c"' + (p.pcc ? ' checked' : '') + '> PCC</label><button type="button" class="btn sm ghost danger" data-act="quitarFila">Quitar</button></div>'; }
+function pasoRow(p) {
+  p = p || {};
+  return '<div class="dr paso"><input class="rp_t" value="' + esc(p.texto || '') + '" placeholder="Descripción del paso" aria-label="Paso">' +
+    '<input class="rp_p" value="' + esc(p.parametro || '') + '" placeholder="Parámetro (ej.: 85 °C · 10 min)" aria-label="Parámetro">' +
+    '<input class="rp_req" value="' + esc(p.requisito || '') + '" placeholder="Requisito de calidad (ej.: sin grumos)" aria-label="Requisito">' +
+    '<select class="rp_tc" aria-label="Variable"><option value="">Tipo control</option>' + (TP.TIPOS_CONTROL || []).map(function (t) { return opt(t, t, p.tipoControl || ''); }).join('') + '</select>' +
+    '<input class="rp_min" type="number" step="any" value="' + esc(p.valMin || '') + '" placeholder="Mín." aria-label="Valor mínimo">' +
+    '<input class="rp_max" type="number" step="any" value="' + esc(p.valMax || '') + '" placeholder="Máx." aria-label="Valor máximo">' +
+    '<label class="chk"><input type="checkbox" class="rp_c"' + (p.pcc ? ' checked' : '') + '> PCC</label><button type="button" class="btn sm ghost danger" data-act="quitarFila">Quitar</button></div>';
+}
 function empRow(e) { e = e || {}; return '<div class="dr emp"><select class="re_m" aria-label="Empaque">' + insOptions(e.insumoId, TP.esEmpaque, 'Seleccione empaque…') + '</select><input type="number" min="1" step="any" inputmode="decimal" class="re_u" value="' + esc(e.upe == null ? '' : e.upe) + '" placeholder="Und. por empaque" aria-label="Unidades de producto por empaque"><span class="u">unidades de producto en cada empaque</span><button type="button" class="btn sm ghost danger" data-act="quitarFila">Quitar</button></div>'; }
 FORMS.recetas = function (id, base) {
   var prev = id ? RCT(id) : null;
@@ -255,7 +275,9 @@ FORMS.recetas = function (id, base) {
     fld('Rinde por tanda', '<input id="r_rend" type="number" min="0.001" step="any" inputmode="decimal" value="' + esc(r.rendimiento) + '"><small>Cantidad que sale de una tanda.</small>', 'req') +
     fld('Unidad de rendimiento', '<select id="r_uni">' + TP.UNIDADES.map(function (u) { return opt(u, u, uni); }).join('') + '</select><small>Use kg, L o g para mezclas/salsas; und para piezas.</small>', 'req') +
     fld('Vida útil (días)', '<input id="r_vida" type="number" min="0" step="1" inputmode="numeric" value="' + esc(r.vidaUtil) + '"><small>Calcula el vencimiento de cada lote.</small>') +
-    fld('Almacenamiento', '<select id="r_alm">' + TP.ALMAC.slice(0, 3).map(function (a) { return opt(a, a, r.almacenamiento); }).join('') + '</select>') + '</div>' +
+    fld('Almacenamiento', '<select id="r_alm">' + TP.ALMAC.slice(0, 3).map(function (a) { return opt(a, a, r.almacenamiento); }).join('') + '</select>') +
+    fld('Peso por unidad (g)', '<input id="r_peso" type="number" min="0" step="any" inputmode="decimal" value="' + esc(r.pesoUnidad || '') + '" placeholder="Opcional (para costos por kg)">') +
+    (puedeReg('costos') ? fld('Precio de venta unitario', '<input id="r_pv" type="number" min="0" step="any" inputmode="decimal" value="' + esc(r.precioVenta || '') + '" placeholder="0">') + fld('IVA venta (%)', '<input id="r_iva" type="number" min="0" max="100" step="any" value="' + esc(r.ivaVenta || '') + '" placeholder="0">') : '') + '</div>' +
     '<h3 class="sec">Ingredientes por tanda</h3><p class="hint">Puede seleccionar materias primas compradas o recetas marcadas como semielaborado (ej. salsas).</p><div class="rows" id="r_ing">' + (r.ingredientes.length ? r.ingredientes : [{}]).map(function (it) { return ingRow(it, id || ''); }).join('') + '</div><button type="button" class="btn sm addrow" data-act="agregarFila" data-k="ing">Agregar ingrediente</button>' +
     '<h3 class="sec">Paso a paso del proceso</h3><p class="hint">Marque PCC en los puntos críticos de control (cocción, horneado, enfriamiento, detector de metales…). En producción será obligatorio registrar el valor medido.</p><div class="rows pasos" id="r_pasos">' + (r.pasos.length ? r.pasos : [{}]).map(pasoRow).join('') + '</div><button type="button" class="btn sm addrow" data-act="agregarFila" data-k="paso">Agregar paso</button>' +
     '<div id="r_emp_box"><h3 class="sec">Empaque del producto <span class="muted" id="r_emp_opc" style="font-weight:400;text-transform:none">' + (dest === 'MP' ? '(opcional para mezclas internas)' : '') + '</span></h3><p class="hint">Cuántas unidades van en cada empaque. Ej.: bolsa = 5 und; caja = 100 und. Si es salsa interna sin empaque final, déjelo vacío.</p><div class="rows" id="r_emp">' + (r.empaques && r.empaques.length ? r.empaques : [{}]).map(empRow).join('') + '</div><button type="button" class="btn sm addrow" data-act="agregarFila" data-k="emp">Agregar empaque</button></div>' +
@@ -269,10 +291,11 @@ function guardarRct(b) {
     if (!v) return null;
     return v.indexOf('R:') === 0 ? { insumoId: '', recetaId: v.slice(2), cantidad: q } : { insumoId: v.indexOf('I:') === 0 ? v.slice(2) : v, recetaId: '', cantidad: q };
   }).filter(Boolean);
-  var rec = { nombre: $('#r_nombre').value, presentacion: $('#r_pres').value, destino: $('#r_dest').value, unidad: $('#r_uni').value, rendimiento: $('#r_rend').value, vidaUtil: $('#r_vida').value, almacenamiento: $('#r_alm').value, obs: $('#r_obs').value,
+  var rec = { nombre: $('#r_nombre').value, presentacion: $('#r_pres').value, destino: $('#r_dest').value, unidad: $('#r_uni').value, rendimiento: $('#r_rend').value, vidaUtil: $('#r_vida').value, almacenamiento: $('#r_alm').value, pesoUnidad: $('#r_peso') ? $('#r_peso').value : (prev && prev.pesoUnidad || ''), obs: $('#r_obs').value,
     ingredientes: ingredientes,
-    pasos: $$('#r_pasos .dr').map(function (d) { return { texto: $('.rp_t', d).value, parametro: $('.rp_p', d).value, pcc: $('.rp_c', d).checked }; }).filter(function (p) { return p.texto.trim(); }),
+    pasos: $$('#r_pasos .dr').map(function (d) { return { texto: $('.rp_t', d).value, parametro: $('.rp_p', d).value, requisito: $('.rp_req', d) ? $('.rp_req', d).value : '', tipoControl: $('.rp_tc', d) ? $('.rp_tc', d).value : '', valMin: $('.rp_min', d) ? $('.rp_min', d).value : '', valMax: $('.rp_max', d) ? $('.rp_max', d).value : '', pcc: $('.rp_c', d).checked }; }).filter(function (p) { return p.texto.trim(); }),
     empaques: $$('#r_emp .dr').map(function (d) { return { insumoId: $('.re_m', d).value, upe: $('.re_u', d).value }; }).filter(function (e) { return e.insumoId; }) };
+  if ($('#r_pv')) { rec.precioVenta = $('#r_pv').value; rec.ivaVenta = $('#r_iva').value; }
   var sinCant = rec.ingredientes.filter(function (i) { return !(num(i.cantidad) > 0); })[0];
   if (sinCant) return err('Escriba la cantidad por tanda de ' + (sinCant.recetaId ? nomRct(sinCant.recetaId) : nomIns(sinCant.insumoId)) + '.');
   if (guardarRegistro('recetas', rec, prev)) closeModal();
@@ -289,7 +312,11 @@ function verRct(id) {
       var m = INS(i.insumoId);
       return { c: [cod(m || {}), esc(m ? m.nombre : '(eliminado)'), fmtN(i.cantidad) + ' ' + esc(m ? m.unidad : ''), fmtN(i.cantidad / (num(r.rendimiento) || 1)) + ' ' + esc(m ? m.unidad : ''), esc(m && m.alergenos || '—')] };
     })) +
-    '<h3 class="sec">Proceso</h3><div class="steps">' + (r.pasos.map(function (p, i) { return '<div class="step" style="grid-template-columns:34px minmax(0,1fr) auto"><div class="sn">' + (i + 1) + '</div><div><div class="st">' + esc(p.texto) + '</div>' + (p.parametro ? '<div class="sub">Parámetro: ' + esc(p.parametro) + '</div>' : '') + '</div>' + (p.pcc ? pill('PCC', 'bad') : '<span></span>') + '</div>'; }).join('') || '<p class="muted" style="padding:12px;margin:0">Sin pasos registrados.</p>') + '</div>' +
+    '<h3 class="sec">Proceso y control de calidad</h3><div class="steps">' + (r.pasos.map(function (p, i) {
+      var rng = p.valMin || p.valMax ? (' · Rango: ' + (p.valMin || '—') + ' a ' + (p.valMax || '—')) : '';
+      return '<div class="step" style="grid-template-columns:34px minmax(0,1fr) auto"><div class="sn">' + (i + 1) + '</div><div><div class="st">' + esc(p.texto) + (p.tipoControl ? ' ' + pill(p.tipoControl, '') : '') + '</div>' + (p.parametro ? '<div class="sub">Parámetro: ' + esc(p.parametro) + '</div>' : '') + (p.requisito || rng ? '<div class="sub">Calidad: ' + esc(p.requisito || '') + '<span class="mono">' + esc(rng) + '</span></div>' : '') + '</div>' + (p.pcc ? pill('PCC', 'bad') : '<span></span>') + '</div>';
+    }).join('') || '<p class="muted" style="padding:12px;margin:0">Sin pasos registrados.</p>') + '</div>' +
+    (verCostos() && TP.COST ? (function () { var cr = TP.COST.costoReceta(S.D, r); return '<h3 class="sec">Costo teórico estimado</h3><div class="sumbar"><div><span>Ingredientes + empaque / ' + esc(u) + '</span><b>' + copU(cr.unidad) + '</b></div><div><span>Costo por tanda</span><b>' + cop(cr.tanda) + '</b></div><div><span>Precio venta</span><b>' + (num(r.precioVenta) ? cop(r.precioVenta) : '—') + '</b></div></div>'; })() : '') +
     '<h3 class="sec">Empaque</h3>' + ((r.empaques || []).length ? tabla([{ h: 'Empaque' }, { h: 'Nivel' }, { h: 'Cantidad por empaque', c: 'num' }], r.empaques.map(function (e) { var m = INS(e.insumoId); return { c: [esc(m ? m.nombre : '') + ' ' + cod(m || {}), esc(m ? m.tipo : ''), fmtN(e.upe) + ' ' + esc(u)] }; })) : '<p class="muted">Sin empaques configurados.</p>') +
     (r.obs ? '<h3 class="sec">Observaciones</h3><p>' + esc(r.obs) + '</p>' : '') + infoRegistro(r), { wide: true, footer: disp > 0 ? '<button class="btn" data-act="bajaReceta" data-id="' + r.id + '">Dar de baja</button>' : '' });
 }

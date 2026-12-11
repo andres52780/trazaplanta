@@ -17,7 +17,8 @@ import hashlib, os, re, subprocess, sys, shutil, tempfile
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = RAIZ
-JS = ['config.js', 'core.js', 'xlsx.js', 'demo-server.js', 'ui.js', 'api.js', 'v-maestros.js', 'v-operacion.js', 'v-control.js', 'v-admin.js', 'v-cuenta.js', 'app.js']
+CORES = ['core.js', 'core-sanitario.js', 'core-calidad.js', 'core-costos.js']
+JS = ['config.js', 'core.js', 'core-sanitario.js', 'core-calidad.js', 'core-costos.js', 'xlsx.js', 'demo-server.js', 'ui.js', 'api.js', 'v-maestros.js', 'v-operacion.js', 'v-control.js', 'v-importar.js', 'v-sanitario.js', 'v-calidad.js', 'v-costos.js', 'v-admin.js', 'v-cuenta.js', 'app.js']
 
 def leer(p):
     with open(p, encoding='utf-8') as f:
@@ -34,8 +35,9 @@ def paso(t):
 def main():
     paso('Copiando el núcleo al servidor')
     core = leer(os.path.join(APP, 'js', 'core.js'))
-    cabecera = '/* ARCHIVO GENERADO por tools/build.py a partir de js/core.js.\n   No lo edite aquí: edite js/core.js y vuelva a ejecutar el script. */\n'
-    escribir(os.path.join(RAIZ, 'backend', 'Core.gs'), cabecera + core)
+    cabecera = '/* ARCHIVO GENERADO por tools/build.py a partir de js/core*.js.\n   No lo edite aquí: edite los módulos en js/ y vuelva a ejecutar el script. */\n'
+    bundle = '\n'.join(['\n/* ===== %s ===== */\n%s' % (c, leer(os.path.join(APP, 'js', c))) for c in CORES])
+    escribir(os.path.join(RAIZ, 'backend', 'Core.gs'), cabecera + bundle)
     print('  backend/Core.gs actualizado')
 
     paso('Versionando la aplicación')

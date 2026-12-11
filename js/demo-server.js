@@ -48,6 +48,12 @@ function MemStore(persistir) {
     setConfig: function (k, v) { this.db.config[k] = String(v); this.guardar(); },
     getColl: function (p, c) { var d = this.db.datos[p]; return d ? cp(d[c] || []) : []; },
     insertar: function (p, c, r) { this.db.datos[p][c].push(cp(r)); this.guardar(); },
+    insertarLote: function (p, c, lista) {
+      if (!lista || !lista.length) return;
+      var a = this.db.datos[p][c];
+      lista.forEach(function (r) { a.push(cp(r)); });
+      this.guardar();
+    },
     reemplazar: function (p, c, r) { var a = this.db.datos[p][c]; for (var i = 0; i < a.length; i++) if (a[i].id === r.id) { a[i] = cp(r); this.guardar(); return; } a.push(cp(r)); this.guardar(); }
   };
 })();
@@ -56,14 +62,14 @@ function MemStore(persistir) {
 var DEMO_CLAVE = 'demo1234';
 var DEMO_USUARIOS = [
   { usuario: 'andres', nombre: 'Andrés (administrador)', rol: 'super', correo: 'andres52780@gmail.com' },
-  { usuario: 'laura', nombre: 'Laura Méndez', rol: 'jefe', planta: 0 },
-  { usuario: 'carlos', nombre: 'Carlos Ortiz', rol: 'usuario', planta: 0 },
+  { usuario: 'laura', nombre: 'Laura Méndez', rol: 'jefe', planta: 0, permisos: { costos: 'e' } },
+  { usuario: 'carlos', nombre: 'Carlos Ortiz', rol: 'usuario', planta: 0, permisos: { costos: 'n' } },
   { usuario: 'marta', nombre: 'Marta Gil', rol: 'usuario', planta: 1 }
 ];
 
 function sembrarDemo() {
   var f = TP.hoy();
-  var db = { version: 4, usuarios: [], plantas: [], sesiones: [], actividad: [], config: { umbralInactividad: '3' }, datos: {} };
+  var db = { version: 5, usuarios: [], plantas: [], sesiones: [], actividad: [], config: { umbralInactividad: '3' }, datos: {} };
   var st = new MemStore(); st.cargar(db);
   var plantas = [
     { id: 'pldemo1', nombre: 'Arepas y Panadería La Sabana', nit: '900.000.000-1', ciudad: 'Bogotá', contacto: 'Laura Méndez', telefono: '601 000 0000', activa: true, creada: TP.sumarDias(f, -40) + ' 08:00' },
@@ -72,7 +78,7 @@ function sembrarDemo() {
   plantas.forEach(function (p) { st.crearPlanta(p); });
   TP.sembrarPlanta(st, 'pldemo1', TP.datosDemo(f));
   DEMO_USUARIOS.forEach(function (d) {
-    var u = TP.crearUsuarioObj({ usuario: d.usuario, nombre: d.nombre, rol: d.rol, plantaId: d.rol === 'super' ? '*' : plantas[d.planta].id, correo: d.correo || '', cambiarClave: false }, DEMO_CLAVE, 'demo-' + d.usuario);
+    var u = TP.crearUsuarioObj({ usuario: d.usuario, nombre: d.nombre, rol: d.rol, plantaId: d.rol === 'super' ? '*' : plantas[d.planta].id, correo: d.correo || '', cambiarClave: false, permisos: d.permisos || {} }, DEMO_CLAVE, 'demo-' + d.usuario);
     u.ultimoIngreso = TP.sumarDias(f, -1) + ' 07:15';
     db.usuarios.push(u);
   });
@@ -96,11 +102,11 @@ function sembrarDemo() {
 }
 
 function crearServidorDemo() {
-  var KEY = 'tp.demo.v4', raw = null, db = null;
+  var KEY = 'tp.demo.v5', raw = null, db = null;
   try { raw = localStorage.getItem(KEY); } catch (e) { raw = null; }
   try { db = raw ? JSON.parse(raw) : null; } catch (e) { db = null; }
   var st = new MemStore(function (d) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* sin almacenamiento: sigue en memoria */ } });
-  if (!db || db.version !== 4) db = sembrarDemo();
+  if (!db || db.version !== 5) db = sembrarDemo();
   st.cargar(db); st.guardar();
   var rnd = function () {
     try { if (typeof crypto !== 'undefined' && crypto.getRandomValues) { var a = new Uint32Array(3); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return x.toString(36); }).join(''); } } catch (e) { /* respaldo */ }
@@ -108,6 +114,6 @@ function crearServidorDemo() {
   };
   return TP.Engine(st, { rnd: rnd });
 }
-function reiniciarDemo() { try { localStorage.removeItem('tp.demo.v4'); } catch (e) { /* nada */ } }
+function reiniciarDemo() { try { localStorage.removeItem('tp.demo.v5'); } catch (e) { /* nada */ } }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { MemStore: MemStore, sembrarDemo: sembrarDemo, crearServidorDemo: crearServidorDemo, DEMO_CLAVE: DEMO_CLAVE };

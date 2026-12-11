@@ -5,12 +5,65 @@
 'use strict';
 
 var LOGO = '<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M3 7.5A3.5 3.5 0 0 1 6.5 4H17l12 12-13 13L3 16z" fill="#0D6A62"/><circle cx="9.5" cy="10.5" r="2.4" fill="#fff"/><path d="M12.5 18.5l3.2 3.2 6.3-7" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-var TITULOS = { maestro: 'Panel maestro', usuarios: 'Usuarios', inicio: 'Panel de la planta', insumos: 'Materias primas e insumos', proveedores: 'Proveedores', clientes: 'Clientes', recetas: 'Recetas y productos', recepcion: 'Recepción de insumos', produccion: 'Producción', empaque: 'Empaque', despacho: 'Despacho', pedidos: 'Pedidos', inventario: 'Inventario', trazabilidad: 'Trazabilidad', guia: 'Guía técnica', cuenta: 'Mi cuenta' };
+var TITULOS = {
+  maestro: 'Panel maestro', usuarios: 'Usuarios', inicio: 'Panel de la planta', importar: 'Importar desde Excel',
+  insumos: 'Materias primas e insumos', proveedores: 'Proveedores', clientes: 'Clientes', recetas: 'Recetas y productos',
+  recepcion: 'Recepción de insumos', produccion: 'Producción', empaque: 'Empaque', despacho: 'Despacho', pedidos: 'Pedidos',
+  inventario: 'Inventario', trazabilidad: 'Trazabilidad', condiciones: 'Áreas y condiciones ambientales', evaluaciones: 'Evaluación de proveedores',
+  temperaturas: 'Temperaturas y equipos', vehiculos: 'Inspección de vehículos', recall: 'Recall y devoluciones', pqrs: 'PQRS de clientes',
+  costos: 'Costos y finanzas', compras: 'Compras e IVA', gastos: 'Gastos mensuales', personal: 'Personal', costolote: 'Costo por lote', ventas: 'Ventas', valinv: 'Inventario valorizado', cierre: 'Cierre de mes',
+  guia: 'Guía técnica', cuenta: 'Mi cuenta'
+};
+var VISTA_MOD = {
+  insumos: 'insumos', proveedores: 'proveedores', clientes: 'clientes', recetas: 'recetas',
+  recepcion: 'recepcion', produccion: 'produccion', empaque: 'empaque', despacho: 'despacho', pedidos: 'pedidos',
+  inventario: 'inventario', trazabilidad: 'trazabilidad',
+  condiciones: 'condiciones', evaluaciones: 'evaluaciones',
+  temperaturas: 'temperaturas', vehiculos: 'vehiculos', recall: 'recall', pqrs: 'pqrs',
+  costos: 'costos', compras: 'costos', gastos: 'costos', personal: 'costos', costolote: 'costos', ventas: 'costos', valinv: 'costos', cierre: 'costos'
+};
+var ACT_MOD = {
+  nuevo: true, guardarIns: 'insumos', guardarPrv: 'proveedores', guardarCli: 'clientes', guardarRct: 'recetas', dupRct: 'recetas',
+  guardarRec: 'recepcion', nuevaOP: 'produccion', guardarOP: 'produccion', nuevoEMQ: 'empaque', guardarEMQ: 'empaque',
+  nuevoDES: 'despacho', guardarDES: 'despacho', despacharPed: 'despacho', cancelarPed: 'pedidos', reabrirPed: 'pedidos', guardarPed: 'pedidos',
+  nuevaBaja: 'inventario', bajaInsumo: 'inventario', bajaReceta: 'inventario', bajaAlerta: 'inventario', bajarTodasAlertas: 'inventario', guardarBaja: 'inventario', guardarBajaMasiva: 'inventario', bajaContinuaGuiada: 'inventario', bcConfirmar: 'inventario', bcBajarRestantes: 'inventario',
+  evaluarProv: 'evaluaciones', nuevaEvalProv: 'evaluaciones', guardarEvalProv: 'evaluaciones',
+  areasRapidas: 'condiciones', nuevaArea: 'condiciones', guardarArea: 'condiciones', nuevaCondicion: 'condiciones', guardarCondicion: 'condiciones',
+  nuevoEq: 'temperaturas', guardarEq: 'temperaturas', nuevaTemp: 'temperaturas', guardarTemp: 'temperaturas',
+  nuevaVeh: 'vehiculos', guardarVeh: 'vehiculos', nuevoRecall: 'recall', guardarRecall: 'recall', seguirRecall: 'recall',
+  nuevaPqr: 'pqrs', guardarPqr: 'pqrs', seguirPqr: 'pqrs', escalarPqr: 'recall',
+  nuevoEmp: 'costos', guardarEmp: 'costos', nuevoGasto: 'costos', guardarGasto: 'costos', guardarAjustes: 'costos', costearModal: 'costos', costearOP: 'costos', precioDesModal: 'costos', guardarPrecioRct: 'costos', horasOPModal: 'costos', guardarHorasOP: 'costos', cerrarMes: 'costos', reabrirMes: 'costos', conteoFisico: 'inventario', guardarConteo: 'inventario', modalSaldoIni: 'costos', guardarSaldoIni: 'costos', modalRetiro: 'costos', guardarRetiro: 'costos'
+};
+var ACT_COLL = { nuevo: 'coll' };
+var ACT_VER = { desactivar: true, anular: true, reactivar: true, cancelarPed: true, reabrirPed: true, editar: true };
+function vistaPermitida(v) {
+  if (v === 'maestro' || v === 'usuarios') return esSuper();
+  var m = VISTA_MOD[v]; return !m || puedeVer(m);
+}
+function requisitoBoton(b) {
+  var act = b.dataset.act;
+  if (ACT_VER[act] && !puedeEditar()) return 'v';
+  if (act === 'editar' || act === 'anular' || act === 'desactivar' || act === 'reactivar') return TP.MOD_COLL[b.dataset.coll] || null;
+  if (ACT_COLL[act]) return TP.MOD_COLL[b.dataset[ACT_COLL[act]]] || null;
+  var m = ACT_MOD[act]; if (!m) return null;
+  return m === true ? null : m;
+}
+function botonPermitido(b) { var r = requisitoBoton(b); return !r || (r === 'v' ? puedeEditar() : puedeReg(r)); }
+function ocultarSinPermiso(root) {
+  if (!S.ses) return;
+  $$('[data-act]', root || document).forEach(function (b) {
+    if (!botonPermitido(b)) { b.hidden = true; b.setAttribute('data-sinperm', '1'); }
+    else if (b.getAttribute('data-sinperm')) { b.hidden = false; b.removeAttribute('data-sinperm'); }
+  });
+}
 var DEF = {
   insumos: { q: '', tipo: '', stock: '', orden: 'alfa', anul: false }, proveedores: { q: '', estado: '', anul: false }, clientes: { q: '', orden: 'alfa', anul: false }, recetas: { q: '', destino: '', anul: false },
   recepcion: { ins: '', prv: '', estado: '', q: '', desde: '', hasta: '', anul: false }, produccion: { q: '', rct: '', destino: '', desde: '', hasta: '', anul: false }, empaque: { q: '', rct: '', estado: '', desde: '', hasta: '', anul: false },
   despacho: { q: '', cli: '', desde: '', hasta: '', anul: false }, pedidos: { q: '', cli: '', estado: 'Pendiente', desde: '', hasta: '', anul: false }, inventario: { tab: 'resumen', q: '', tipo: '', ins: '', estado: '', destino: '', motivo: '', desde: '', hasta: '', agot: false, anul: false },
-  trazabilidad: { q: '' }, maestro: { pl: '', desde: '', hasta: '' }, usuarios: { pl: '', q: '', inac: false }
+  trazabilidad: { q: '' }, maestro: { pl: '', desde: '', hasta: '' }, usuarios: { pl: '', q: '', inac: false },
+  condiciones: { tab: 'dia', area: '', fecha: '', mes: '', dev: false, anul: false }, evaluaciones: { prv: '', desde: '', hasta: '', anul: false },
+  temperaturas: { tab: 'dia', eq: '', fecha: '', mes: '', anul: false }, vehiculos: { q: '', desde: '', hasta: '', anul: false }, recall: { tab: 'activos', tipo: '', q: '', anul: false }, pqrs: { estado: '', q: '', anul: false },
+  costos: { mes: '' }, compras: { mes: '', prv: '', anul: false }, gastos: { mes: '', periodo: '', desde: '', hasta: '', cat: '', anul: false }, personal: { tipo: '', anul: false }, costolote: { mes: '', rct: '' }, ventas: { mes: '', cli: '', tipo: '' }, valinv: { tab: 'mp', q: '', tipo: '' }, cierre: { mes: '' }
 };
 function F(v) {
   v = v || S.view;
@@ -24,12 +77,18 @@ function iniciales(n) { return String(n || '?').replace(/[^A-Za-zÁÉÍÓÚÑá�
 function navGrupos() {
   var g = [];
   if (esSuper()) g.push({ g: 'Administración', items: [['maestro', 'Panel maestro', 'ADM'], ['usuarios', 'Usuarios', 'USR']] });
-  g.push({ g: 'Planta', items: [['inicio', 'Panel de la planta', 'INI']] },
+  g.push(
+    { g: 'Planta', items: [['inicio', 'Panel de la planta', 'INI'], ['importar', 'Importar Excel', 'XLS']] },
     { g: 'Maestros', items: [['insumos', 'Materias primas e insumos', 'MP'], ['proveedores', 'Proveedores', 'PRV'], ['clientes', 'Clientes', 'CLI'], ['recetas', 'Recetas y productos', 'PT']] },
     { g: 'Operación', items: [['recepcion', 'Recepción de insumos', 'REC'], ['produccion', 'Producción', 'OP'], ['empaque', 'Empaque', 'EMQ'], ['despacho', 'Despacho', 'DES'], ['pedidos', 'Pedidos', 'PED']] },
-    { g: 'Control', items: [['inventario', 'Inventario', 'INV'], ['trazabilidad', 'Trazabilidad', 'TRZ']] },
-    { g: 'Ayuda', items: [['guia', 'Guía técnica', 'GUÍA'], ['cuenta', 'Mi cuenta', 'YO']] });
-  return g;
+    { g: 'Control y calidad', items: [['inventario', 'Inventario', 'INV'], ['trazabilidad', 'Trazabilidad', 'TRZ'], ['condiciones', 'Áreas y ambiente', 'AMB'], ['evaluaciones', 'Evaluación proveedores', 'EVL']] },
+    { g: 'Control sanitario', items: [['temperaturas', 'Temperaturas y equipos', 'T°'], ['vehiculos', 'Inspección de vehículos', 'VEH'], ['recall', 'Recall y devoluciones', 'RCL'], ['pqrs', 'PQRS de clientes', 'PQR']] },
+    { g: 'Costos y finanzas', items: [['costos', 'Resumen financiero', 'P&G'], ['compras', 'Compras e IVA', 'CMP'], ['gastos', 'Gastos mensuales', 'GST'], ['personal', 'Personal', 'NOM'], ['costolote', 'Costo por lote', 'CL'], ['ventas', 'Ventas', 'VTA'], ['valinv', 'Inventario valorizado', 'VAL'], ['cierre', 'Cierre de mes', 'CIE']] },
+    { g: 'Ayuda', items: [['guia', 'Guía técnica', 'GUÍA'], ['cuenta', 'Mi cuenta', 'YO']] }
+  );
+  return g.map(function (gr) {
+    return { g: gr.g, items: gr.items.filter(function (it) { return V[it[0]] && vistaPermitida(it[0]); }) };
+  }).filter(function (gr) { return gr.items.length; });
 }
 
 // ---------- Estado de sincronización
@@ -59,7 +118,7 @@ function renderSide() {
       : '<div class="plant"><span>Planta</span><b>' + esc(nombrePlanta() || '—') + '</b></div>') +
     '<div class="who"><span class="av">' + esc(iniciales(u.nombre)) + '</span><div><b>' + esc(u.nombre) + '</b><small>' + esc(TP.ROLES[u.rol] || '') + '</small></div></div>' +
     '<button class="sync" data-act="ir" data-v="cuenta">' + estadoSync().html + '</button>' +
-    (S.plantaId && S.D ? '<button class="btn sm side-baja" data-act="nuevaBaja">Dar de baja / Merma rápida</button>' : '') +
+    (S.plantaId && S.D && puedeReg('inventario') ? '<button class="btn sm side-baja" data-act="nuevaBaja">Dar de baja / Merma rápida</button>' : '') +
     '<nav class="nav" aria-label="Módulos">' + navGrupos().map(function (g) {
       return '<div class="nav-g"><div class="gl">' + g.g + '</div>' + g.items.map(function (it) {
         var b = it[0] === 'pedidos' && urg ? '<span class="badge" title="Pedidos para hoy o atrasados">' + urg + '</span>' : it[0] === 'cuenta' && errs ? '<span class="badge">' + errs + '</span>' : '<span></span>';
@@ -70,7 +129,7 @@ function renderSide() {
 function renderTop() {
   var t = $('#top'); if (!t) return;
   var e = estadoSync();
-  t.innerHTML = '<button class="btn sm" data-act="menu" aria-label="Abrir menú">Menú</button><div class="tt"><b>' + esc(tituloVista()) + '</b><small>' + esc(nombrePlanta() || 'TrazaPlanta') + '</small></div>' + (S.plantaId && S.D ? '<button class="btn sm" data-act="nuevaBaja">Baja</button>' : '') + '<button class="btn sm ghost" data-act="ir" data-v="cuenta" id="topSync" aria-label="' + esc(e.txt) + '"><span class="dot ' + e.cls + '"></span></button>';
+  t.innerHTML = '<button class="btn sm" data-act="menu" aria-label="Abrir menú">Menú</button><div class="tt"><b>' + esc(tituloVista()) + '</b><small>' + esc(nombrePlanta() || 'TrazaPlanta') + '</small></div>' + (S.plantaId && S.D && puedeReg('inventario') ? '<button class="btn sm" data-act="nuevaBaja">Baja</button>' : '') + '<button class="btn sm ghost" data-act="ir" data-v="cuenta" id="topSync" aria-label="' + esc(e.txt) + '"><span class="dot ' + e.cls + '"></span></button>';
 }
 function banners() {
   var h = '';
@@ -86,7 +145,7 @@ function sinPlanta() {
 }
 function render() {
   if (!S.ses) return;
-  if ((S.view === 'maestro' || S.view === 'usuarios') && !esSuper()) S.view = 'inicio';
+  if (!vistaPermitida(S.view)) S.view = 'inicio';
   var v = V[S.view]; if (!v) { S.view = 'inicio'; v = V.inicio; }
   renderSide(); renderTop();
   var cont = $('#view');
@@ -96,8 +155,9 @@ function render() {
   cont.innerHTML = banners() + v.shell();
   if (v.after) v.after();
   refresh();
+  ocultarSinPermiso(cont);
 }
-function refresh() { var v = V[S.view], t = $('#tbl'); if (t && v && v.table && (!v.planta || S.D)) t.innerHTML = v.table(); }
+function refresh() { var v = V[S.view], t = $('#tbl'); if (t && v && v.table && (!v.planta || S.D)) { t.innerHTML = v.table(); ocultarSinPermiso(t); } }
 function refrescarVista() {
   if (!S.ses) return;
   renderSide(); renderTop();
@@ -107,7 +167,7 @@ function refrescarVista() {
   var y = window.scrollY; render(); window.scrollTo(0, y);
 }
 function ir(v) {
-  S.view = V[v] ? v : 'inicio';
+  S.view = V[v] && vistaPermitida(v) ? v : 'inicio';
   $('#app').classList.remove('menu');
   try { history.replaceState(null, '', '#' + S.view); } catch (e) { /* vista previa */ }
   render(); window.scrollTo(0, 0);
@@ -197,6 +257,8 @@ var A = {
   bajaInsumo: function (b) { nuevaBaja('MP', null, { insId: b.dataset.id }); },
   bajaReceta: function (b) { if ($('#modal').innerHTML) closeModal(); nuevaBaja('PT', null, { rctId: b.dataset.id }); },
   bajaAlerta: function (b) { nuevaBaja(b.dataset.tipo, b.dataset.id, { motivo: b.dataset.mot, cantidad: b.dataset.cant }); },
+  bajarTodasAlertas: function () { if (typeof modalBajaAlertas === 'function') modalBajaAlertas(); },
+  guardarBajaMasiva: function (b) { if (typeof guardarBajaMasiva === 'function') guardarBajaMasiva(b); },
   bajaTotal: function () { var info = bajaDispActual(); if (!info) return toast('Seleccione primero un lote.', 'warn'); $('#bj_cant').value = info.disp; if ($('#bj_fisico')) $('#bj_fisico').value = 0; },
   rastrear: function (b) { closeModal(); F('trazabilidad').q = b.dataset.lot; ir('trazabilidad'); },
   copiarInforme: function () {
@@ -227,6 +289,7 @@ var A = {
   verActividad: function (b) { F('maestro').pl = b.dataset.id; consultarActividad(); var x = $('#actividad'); if (x) { var s = $('#actividad select'); if (s) s.value = b.dataset.id; x.scrollIntoView({ behavior: 'smooth' }); } },
   admActividad: function () { consultarActividad(); },
   admUmbral: function () { adminApi('config', { umbral: $('#adm_umbral').value }).then(function (d) { ADM.resumen.umbral = d.umbral; pintarMaestro(); toast('Guardado.', 'ok'); }, function (e) { toast(e.message, 'bad'); }); },
+  admCorreos: function () { adminApi('config', { correos: $('#adm_correos').value }).then(function (d) { ADM.resumen.correos = d.correos; pintarMaestro(); toast('Correos guardados.', 'ok'); }, function (e) { toast(e.message, 'bad'); }); },
   formUsuario: function (b) { formUsuario(b.dataset.u || null); },
   guardarUsuario: function (b) { guardarUsuario(b); },
   cargarUsuarios: function () { ADM.errorU = ''; refresh(); cargarUsuarios(); },
@@ -257,6 +320,7 @@ var CHG = {
     var m = INS(el.value), sel = $('#rc_prv'), cur = sel.value;
     $('#rc_u').textContent = m ? m.unidad : '';
     $('#rc_checks').innerHTML = m ? checksHTML(TP.checksPara(m), 'rk') : '';
+    if (typeof actualizarRangoTempRec === 'function') actualizarRangoTempRec(m);
     sel.innerHTML = prvOptions(el.value, cur);
     if (!sel.value) { var p = act(S.D.proveedores).filter(function (x) { return (x.insumos || []).indexOf(el.value) >= 0; })[0]; if (p) sel.value = p.id; }
   },
@@ -264,7 +328,10 @@ var CHG = {
     var r = RCT($('#op_rct').value), u = unidadRct(r), t = num($('#op_tandas').value) || 1, tabla = $('#fOP table.tf');
     $$('tbody', tabla).forEach(function (x) { x.remove(); });
     tabla.insertAdjacentHTML('beforeend', r.ingredientes.map(function (i) { return grupoIng(i, t); }).join('') || '<tbody><tr><td colspan="3" class="muted">La receta no tiene ingredientes.</td></tr></tbody>');
-    $('#op_pasos').innerHTML = r.pasos.length ? '<div class="steps">' + r.pasos.map(function (p, i) { return '<div class="step"><div class="sn">' + (i + 1) + '</div><div><div class="st">' + esc(p.texto) + ' ' + (p.pcc ? pill('PCC', 'bad') : '') + '</div>' + (p.parametro ? '<div class="sub">Parámetro: ' + esc(p.parametro) + '</div>' : '') + '</div><input class="sv" placeholder="' + (p.pcc ? 'Valor medido (obligatorio)' : 'Valor u observación') + '" aria-label="Registro del paso ' + (i + 1) + '"><label><input type="checkbox" class="sc" checked> Cumple</label></div>'; }).join('') + '</div>' : '<p class="muted">Esta receta no tiene pasos registrados.</p>';
+    $('#op_pasos').innerHTML = r.pasos.length ? '<div class="steps">' + r.pasos.map(function (p, i) {
+      var rango = p.valMin || p.valMax ? ('Rango: ' + (p.valMin || '—') + ' a ' + (p.valMax || '—')) : '';
+      return '<div class="step"><div class="sn">' + (i + 1) + '</div><div><div class="st">' + esc(p.texto) + ' ' + (p.pcc ? pill('PCC', 'bad') : '') + (p.tipoControl ? ' ' + pill(p.tipoControl, '') : '') + '</div>' + (p.parametro ? '<div class="sub">Parámetro: ' + esc(p.parametro) + '</div>' : '') + (p.requisito ? '<div class="sub">Calidad: ' + esc(p.requisito) + '</div>' : '') + (rango ? '<div class="sub mono">' + esc(rango) + '</div>' : '') + '</div><input class="sv" data-inp="opPasoVal" data-min="' + esc(p.valMin || '') + '" data-max="' + esc(p.valMax || '') + '" placeholder="' + (p.pcc ? 'Valor medido (obligatorio)' : 'Valor u observación') + '" aria-label="Registro del paso ' + (i + 1) + '"><label><input type="checkbox" class="sc" checked> Cumple</label></div>';
+    }).join('') + '</div>' : '<p class="muted">Esta receta no tiene pasos registrados.</p>';
     $('#op_lote').dataset.manual = ''; $('#op_venc').dataset.manual = '';
     CHG.opAuto(); $('#op_teo').textContent = fmtN(num(r.rendimiento) * t) + ' ' + u;
     if ($('#op_u1')) $('#op_u1').textContent = u;
@@ -284,7 +351,13 @@ var CHG = {
     $('#ds_hab').innerHTML = c && !mantener ? '<div class="habit"><span>' + (h.length ? '<b>' + esc(c.nombre) + '</b> suele pedir: ' + h.map(function (x) { return esc(nomRct(x.recetaId)) + ' × ' + fmtN(x.cantidad) + ' <span class="muted">(disp. ' + fmtN(stockPT(x.recetaId)) + ')</span>'; }).join(' · ') : '<b>' + esc(c.nombre) + '</b> no tiene pedido habitual registrado.') + '</span>' + (h.length ? '<button type="button" class="btn sm pri" data-act="cargarHabitual">Cargar pedido habitual</button>' : '') + '</div>' : '';
     if (!$('#ds_tabla tbody.grp')) $('#ds_tabla').insertAdjacentHTML('beforeend', grupoPT('', 0));
   },
-  desProd: function (el) { var tb = el.closest('tbody'); tb.dataset.rct = el.value; reemplazarLineas(tb, lineasPT(el.value, num($('.cant', tb).value))); },
+  desProd: function (el) {
+    var tb = el.closest('tbody'), r = RCT(el.value);
+    tb.dataset.rct = el.value;
+    if ($('.pv', tb)) $('.pv', tb).value = r && r.precioVenta ? r.precioVenta : '';
+    if ($('.pi', tb)) $('.pi', tb).value = r && r.ivaVenta ? r.ivaVenta : '';
+    reemplazarLineas(tb, lineasPT(el.value, num($('.cant', tb).value)));
+  },
   pedCli: function (el) { var c = CLI(el.value), h = c ? (c.habituales || []).filter(function (x) { return RCT(x.recetaId); }) : []; $('#pd_hab').innerHTML = h.length ? '<div class="habit"><span><b>' + esc(c.nombre) + '</b> suele pedir: ' + h.map(function (x) { return esc(nomRct(x.recetaId)) + ' × ' + fmtN(x.cantidad); }).join(' · ') + '</span><button type="button" class="btn sm pri" data-act="cargarHabPed">Cargar pedido habitual</button></div>' : ''; },
   pedProd: function (el) { var rc = RCT(el.value); $('.u', el.closest('.dr')).textContent = el.value ? 'Disponible: ' + fmtN(stockPT(el.value)) + ' ' + unidadRct(rc) : ''; },
   bajaTipo: function (el) { var f = $('#fBaja'); $('#bj_lote').innerHTML = bajaOpciones(el.value, '', $('#bj_q').value, { insId: f && f.dataset.ins || '', rctId: f && f.dataset.rct || '' }); actualizarInfoBaja(); },
@@ -330,8 +403,24 @@ var INP = {
   emqTodos: function () { $$('#em_tabla tbody.grp').forEach(reconstruirEmp); },
   emqGrupo: function (el) { reconstruirEmp(el.closest('tbody')); },
   desCant: function (el) { var tb = el.closest('tbody'); reemplazarLineas(tb, lineasPT(tb.dataset.rct, num(el.value))); },
-  sugerirUsuario: function (el) { var u = $('#us_usuario'); if (u && !u.dataset.manual) u.value = sugerirUsuario(el.value); }
+  sugerirUsuario: function (el) { var u = $('#us_usuario'); if (u && !u.dataset.manual) u.value = sugerirUsuario(el.value); },
+  recTempCheck: function () { if (typeof actualizarRangoTempRec === 'function') actualizarRangoTempRec(); },
+  opPasoVal: function (el) {
+    var mn = el.dataset.min, mx = el.dataset.max;
+    if (mn === '' && mx === '') return;
+    var step = el.closest('.step'), chk = step ? $('.sc', step) : null, v = el.value.trim();
+    if (!v) { el.style.borderColor = ''; return; }
+    var x = TP.num(v.replace(/[^\d.,-]/g, ''));
+    if (!isNaN(x)) {
+      var okR = (mn === '' || x >= TP.num(mn)) && (mx === '' || x <= TP.num(mx));
+      el.style.borderColor = okR ? 'var(--ok)' : 'var(--bad)';
+      if (chk) chk.checked = okR;
+    }
+  }
 };
+Object.assign(A, ACT_EXT);
+Object.assign(CHG, CHG_EXT);
+Object.assign(INP, INP_EXT);
 
 // ---------- Filtros (data-f)
 function setF(t) {
@@ -347,7 +436,11 @@ document.addEventListener('click', function (e) {
   if (!b) { if (e.target.classList && e.target.classList.contains('scrim')) $('#app').classList.remove('menu'); return; }
   if (b.tagName === 'A') e.preventDefault();
   var fn = A[b.dataset.act];
-  if (fn) { try { fn(b, e); } catch (x) { console.error(x); toast('Ocurrió un error inesperado: ' + x.message, 'bad'); } }
+  if (fn) {
+    var req = requisitoBoton(b);
+    if (req === 'v' ? !puedeEditar() : (req && !puedeReg(req))) return toast('Su usuario no tiene permiso para hacer eso.', 'warn');
+    try { fn(b, e); } catch (x) { console.error(x); toast('Ocurrió un error inesperado: ' + x.message, 'bad'); }
+  }
 });
 document.addEventListener('input', function (e) {
   var t = e.target;
@@ -429,8 +522,11 @@ function avisoActualizacion(w) {
   if (!S.ses || !S.ses.token || !S.ses.usuario) { S.ses = null; mostrarLogin(); return; }
   cargarOutbox().then(function () {
     mostrarApp();
-    S.view = V[h] && (esSuper() || (h !== 'maestro' && h !== 'usuarios')) ? h : (esSuper() ? 'maestro' : 'inicio');
+    S.view = V[h] && vistaPermitida(h) ? h : (esSuper() ? 'maestro' : 'inicio');
     elegirPlantaInicial();
     ping(true);
+    if (typeof MutationObserver === 'function' && $('#modal')) {
+      new MutationObserver(function () { ocultarSinPermiso($('#modal')); }).observe($('#modal'), { childList: true });
+    }
   });
 })();

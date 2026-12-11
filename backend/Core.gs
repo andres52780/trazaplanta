@@ -18,7 +18,7 @@
 var TP = (function () {
   'use strict';
 
-  var VERSION = '3.2.0';
+  var VERSION = '3.2.1';
 
   // Puntos de extensión: los usan js/core-sanitario.js, js/core-costos.js y js/core-calidad.js.
   var EXT = { prep: {}, ops: {}, deps: {}, prefijo: {}, alertas: [], privados: {}, opMod: {}, alCrear: {} };
@@ -174,11 +174,13 @@ var TP = (function () {
   function z2(n) { n = Number(n) || 0; return (n < 10 ? '0' : '') + n; }
   function hoy(d) { d = d || new Date(); return d.getFullYear() + '-' + z2(d.getMonth() + 1) + '-' + z2(d.getDate()); }
   function hora(d) { d = d || new Date(); return z2(d.getHours()) + ':' + z2(d.getMinutes()); }
+  function ahora() { return new Date().toISOString(); }
   function marcaLocal(ms) { var d = ms ? new Date(ms) : new Date(); return hoy(d) + ' ' + hora(d); }
   function parseF(s) { var p = String(s || '').split('-'); return new Date(+p[0], (+p[1] || 1) - 1, +p[2] || 1); }
   function sumarDias(s, n) { var d = parseF(s); d.setDate(d.getDate() + Number(n || 0)); return hoy(d); }
   function difDias(a, b) { return Math.round((parseF(b) - parseF(a)) / 864e5); }
   function yymmdd(s) { return String(s || '').slice(2).replace(/-/g, ''); }
+  function n2(x) { return Math.round((+x || 0) * 100) / 100; }
   function n3(x) { return Math.round((+x || 0) * 1000) / 1000; }
   function num(v) { var x = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(x) ? x : 0; }
   function txt(v, max) { return String(v == null ? '' : v).replace(/\s+$/, '').replace(/^\s+/, '').slice(0, max || 300); }
@@ -1503,8 +1505,8 @@ var TP = (function () {
     ALMAC: ALMAC, MOTIVOS: MOTIVOS, ESTADOS_PROV: ESTADOS_PROV, ESTADOS_REC: ESTADOS_REC, ESTADOS_PED: ESTADOS_PED, ESTADOS_LIB: ESTADOS_LIB,
     DESTINOS_RCT: DESTINOS_RCT, DESTINOS_LBL: DESTINOS_LBL, CATS_CALIDAD: CATS_CALIDAD, TIPOS_CONTROL: TIPOS_CONTROL, CHECKS_CAT: CHECKS_CAT, ROLES: ROLES,
     CK_ALIM: CK_ALIM, CK_EMP: CK_EMP, CK_OTRO: CK_OTRO, CK_EMQ: CK_EMQ, CK_DES: CK_DES,
-    z2: z2, hoy: hoy, hora: hora, marcaLocal: marcaLocal, parseF: parseF, sumarDias: sumarDias, difDias: difDias, yymmdd: yymmdd,
-    n3: n3, num: num, txt: txt, fmt: fmt, esFecha: esFecha, act: act, porId: porId, copia: copia, uid: uid, plural: plural, detalleTxt: detalleTxt,
+    z2: z2, hoy: hoy, hora: hora, ahora: ahora, marcaLocal: marcaLocal, parseF: parseF, sumarDias: sumarDias, difDias: difDias, yymmdd: yymmdd,
+    n2: n2, n3: n3, num: num, txt: txt, fmt: fmt, esFecha: esFecha, act: act, porId: porId, copia: copia, uid: uid, plural: plural, detalleTxt: detalleTxt,
     normTexto: normTexto, normFecha: normFecha, esSi: esSi, IMPORT_COLLS: IMPORT_COLLS,
     tipoPorNombre: tipoPorNombre, esEmpaque: esEmpaque, checksPara: checksPara, destinoReceta: destinoReceta, unidadReceta: unidadReceta, esRecetaPT: esRecetaPT, esRecetaMP: esRecetaMP, loteLiberado: loteLiberado,
     sha256: sha256, hashClave: hashClave, claveTemporal: claveTemporal, crearUsuarioObj: crearUsuarioObj,

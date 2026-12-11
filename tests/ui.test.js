@@ -110,5 +110,14 @@ ctx.S.view = 'inicio';
 const iniH = ctx.V.inicio.shell();
 ok(iniH.includes('bajarTodasAlertas') || (ctx._alertasBajaActuales && ctx._alertasBajaActuales.length === 0), 'panel alertas soporta baja masiva');
 
+console.log('• Modales sanitarios, calidad y costos (sin errores de ejecución)');
+for (const act of ['nuevaVeh', 'nuevaTemp', 'nuevoEq', 'nuevoRecall', 'nuevaPqr', 'nuevaArea', 'nuevaCondicion', 'nuevaEvalProv', 'nuevoGasto']) {
+  els.modal.innerHTML = '';
+  ctx.A[act]({ dataset: {} });
+  ok(els.modal.innerHTML.length > 50, 'modal ' + act + ' abre sin errores');
+}
+els.modal.innerHTML = ''; ctx.FORMS.empleados();
+ok(els.modal.innerHTML.length > 50 && ctx.pct(0.25) === '25,0 %', 'modal empleados y pct() funcionan sin errores');
+
 console.log('\n' + (total - fallos) + ' de ' + total + ' pruebas correctas.');
 process.exit(fallos ? 1 : 0);

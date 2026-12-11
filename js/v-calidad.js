@@ -6,7 +6,7 @@
 (function () {
   var CAL = TP.CAL; if (!CAL) return;
   function ARE(id) { return TP.porId(S.D.areas, id); }
-  function horaAhora() { return TP.ahora().slice(11, 16); }
+  function horaAhora() { return TP.hora(); }
 
   /* -------------------------------------------------------------------
      1. ÁREAS Y CONDICIONES AMBIENTALES
@@ -220,6 +220,7 @@
       if ($('#ar_hmax')) $('#ar_hmax').value = z.hMax;
     },
     ambArea: function (el) {
+      if (!el) return;
       var a = ARE(el.value); if (!a) return;
       if ($('#cn_trng')) $('#cn_trng').textContent = a.tMin !== '' || a.tMax !== '' ? 'Objetivo: ' + (a.tMin || '—') + ' a ' + (a.tMax || '—') + ' °C' : 'Sin límite fijo de T°';
       if ($('#cn_hrng')) $('#cn_hrng').textContent = a.hMin !== '' || a.hMax !== '' ? 'Objetivo: ' + (a.hMin || '—') + ' a ' + (a.hMax || '—') + ' % HR' : 'Sin límite fijo de % HR';

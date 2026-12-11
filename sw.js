@@ -5,7 +5,7 @@
    los usuarios ven el aviso «Hay una versión nueva».
    Los datos NO pasan por aquí: van directo al servidor de Google.
    ===================================================================== */
-const VERSION = 'tp-3.2.0-3b6933e053';
+const VERSION = 'tp-3.2.1-b3b0c5d16a';
 const FUENTES = 'tp-fuentes';
 const BASE = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/config.js',

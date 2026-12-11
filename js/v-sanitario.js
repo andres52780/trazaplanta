@@ -8,7 +8,7 @@
   function EQ(id) { return TP.porId(S.D.equipos, id); }
   function RCL(id) { return TP.porId(S.D.recalls, id); }
   function PQR(id) { return TP.porId(S.D.pqrs, id); }
-  function horaAhora() { return TP.ahora().slice(11, 16); }
+  function horaAhora() { return TP.hora(); }
 
   /* -------------------------------------------------------------------
      1. TEMPERATURAS Y EQUIPOS
